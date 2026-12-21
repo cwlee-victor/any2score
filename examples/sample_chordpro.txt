@@ -1,0 +1,12 @@
+{title: 小星星變奏示範 (Twinkle Demo)}
+{artist: Traditional / Demo}
+{key: C}
+{time: 4/4}
+{tempo: 96}
+
+[Verse 1]
+[C]一閃一閃[F]亮晶[C]晶  [F]滿天都是[C]小星[G7]星[C]
+[C]掛在天上[F]放光[C]明  [F]好像許多[C]小眼[G7]睛[C]
+
+[Chorus]
+[C]一閃一閃[F]亮晶[C]晶  [G7]滿天[C]都是[G7]小星[C]星

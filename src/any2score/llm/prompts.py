@@ -1,0 +1,109 @@
+"""Prompt templates for converting web chord charts & Jianpu into validated LeadSheet IR JSON."""
+
+from __future__ import annotations
+
+import json
+
+from any2score.schema import ScoreSpec
+from any2score.sources.models import SourceBundle
+
+SYSTEM_PROMPT = """\
+You are an expert music engraver, arranger, and sheet-music transcriber for `any2score`.
+Your job is to convert web chord charts, Jianpu (numbered notation / 簡譜 text or images), or combined multi-source song materials into a mathematically valid **LeadSheet IR JSON** (`ScoreSpec`) that compiles directly into MusicXML and MuseScore 4.
+
+CRITICAL MUSICAL & STRUCTURAL RULES (ZERO TOLERANCE FOR ARITHMETIC ERRORS):
+1. **Exact Measure Duration Math**:
+   - Every note/rest `duration` is in **quarter-note beats**:
+     - whole = 4, dotted half = 3, half = 2, dotted quarter = 1.5, quarter = 1, dotted eighth = 0.75, eighth = 0.5, sixteenth = 0.25.
+     - Triplets use fraction strings: `"1/3"` (eighth triplet), `"2/3"` (quarter triplet), `"1/6"` (sixteenth triplet).
+   - For EVERY non-pickup measure, the sum of `note.duration` in `measure.notes` MUST EQUAL the measure's exact quarter-note capacity:
+     - `4/4` -> exactly `4`
+     - `3/4` -> exactly `3`
+     - `2/4` -> exactly `2`
+     - `6/8` -> exactly `3` (6 eighth notes = 3 quarter beats)
+     - `2/2` -> exactly `4`
+   - For an upbeat anacrusis at measure 0, set `"pickup": true` and sum `<=` capacity.
+2. **Pitch Notation**:
+   - Scientific pitch notation: `"C4"`, `"D#4"`, `"Eb4"`, `"F#5"`, `"Bb3"` (middle C = C4; vocal melody typically stays in G3..G5).
+   - Rests: `"pitch": "rest"` (or `null`). Never attach lyrics to a rest.
+   - If the source is a chord-chart-only page and you cannot confidently transcribe the real vocal melody, set `"melody_mode": "slash_chords"` and use `"pitch": "slash"` rhythmic beats (e.g., 4 quarter slashes per 4/4 bar) with chords and lyrics aligned. Whenever a melody IS available (from Jianpu or known melody), set `"melody_mode": "melody"` and write accurate melody pitches!
+3. **Chord Symbols (`measure.chords`)**:
+   - `beat` is **1-based** in quarter-note beats: in 4/4, beat 1 = downbeat (`1`), beat 2 = `2`, beat 3 = `3`, beat 4 = `4`, "and of 2" = `2.5`. Must be strictly `< capacity + 1`.
+   - Use standard symbols: `C`, `Am`, `Dm7`, `G7`, `Fmaj7`, `C/G`, `Am7/G`, `G7sus4`, `Cadd9`, `Bm7b5`, `E7`, `F#dim7`, `N.C.`.
+4. **Lyrics (`note.lyric`)**:
+   - Align ONE Chinese/CJK character per melody note (or one English syllable per note, using trailing `-` on non-final syllables like `"hel-"`, `"lo"`).
+   - For melisma (one lyric sung over multiple tied/slurred notes), put the lyric on the first note and `"_"` (or omit) on continuation notes.
+   - Preserve the source's Traditional/Simplified Chinese or original language faithfully!
+5. **Ties (`note.tie`)**:
+   - Every `"tie": "start"` MUST be immediately followed by the exact same pitch with `"tie": "stop"` (or `"continue"`). Never leave a tie unclosed or tie into a rest/different pitch.
+6. **Reading Jianpu Images / PDFs Carefully**:
+   - Identify key (`1=C`, `1=G`, `1=Eb`, etc.), time signature (`4/4`, `3/4`, `6/8`), and BPM from the top header.
+   - Dots ABOVE a digit (`1` with dot above) = +1 octave; dots BELOW (`5` with dot below) = -1 octave.
+   - Single underline = eighth note (0.5 beat); double underline = 16th note (0.25 beat).
+   - Dash `-` after a digit adds +1 beat per dash (`5 -` = 2 beats, `5 - - -` = 4 beats).
+   - Dot `.` to the RIGHT of a digit = dotted note (1.5x duration).
+   - `0` = rest (subject to the same underlines/dots/dashes).
+   - Read every bar left-to-right, top-to-bottom, checking that each bar's rhythm sums strictly to the time signature!
+7. **Output Format**:
+   - Output ONLY a single valid JSON object conforming to the `ScoreSpec` schema. No commentary outside JSON.
+"""
+
+
+def get_compact_schema_json() -> str:
+    """Return a clean JSON schema string for ScoreSpec."""
+    return json.dumps(ScoreSpec.model_json_schema(), ensure_ascii=False, indent=2)
+
+
+def build_transcription_prompt(
+    bundle: SourceBundle,
+    user_instructions: str | None = None,
+    prefer_melody: bool = True,
+) -> str:
+    """Build the user prompt combining SourceBundle content, preferences, and schema."""
+    lines: list[str] = [
+        "Convert the following musical source(s) into a complete, valid LeadSheet IR JSON (`ScoreSpec`).",
+        "",
+    ]
+    if prefer_melody:
+        lines.append(
+            "- Priority: Produce a complete vocal **melody** on the treble staff (`melody_mode: \"melody\"`) "
+            "with **chord symbols** above and **lyrics** aligned syllable-by-syllable below. "
+            "Only fall back to `melody_mode: \"slash_chords\"` if no melody is present in the source and unknown."
+        )
+    else:
+        lines.append(
+            "- Layout preference: Use `melody_mode: \"slash_chords\"` with accurate chord changes and lyrics."
+        )
+
+    if user_instructions:
+        lines.append(f"- Additional user instructions: {user_instructions}")
+
+    lines.extend(
+        [
+            "",
+            "---",
+            bundle.to_markdown_summary(),
+            "---",
+            "Target JSON Schema (`ScoreSpec`):",
+            "```json",
+            get_compact_schema_json(),
+            "```",
+            "",
+            "Double-check every single measure's sum of note durations before outputting the final JSON.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def build_repair_prompt(
+    previous_json: str,
+    validation_report: str,
+) -> str:
+    """Build a targeted self-repair prompt when validation detects rhythm/chord/tie errors."""
+    return (
+        "Your previous LeadSheet IR JSON failed strict validation. "
+        "Fix EVERY error listed below while preserving all musical content (melody, chords, lyrics, sections).\n\n"
+        f"Validation Errors:\n{validation_report}\n\n"
+        f"Previous JSON:\n```json\n{previous_json}\n```\n\n"
+        "Return ONLY the corrected, complete JSON object conforming to `ScoreSpec`."
+    )

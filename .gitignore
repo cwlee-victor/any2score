@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Generated outputs & scratch workspaces
+out/
+work/
+.any2score_work/
+*.mscz
+*.mscx
+*.musicxml
+*.mxl
+*.pdf
+*.mid
+*.midi
+*.mp3
+*.wav
+
+# macOS
+.DS_Store

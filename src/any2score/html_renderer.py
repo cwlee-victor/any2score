@@ -1,0 +1,3065 @@
+"""Self-contained interactive HTML5 sheet music renderer (Vector SVG + Web Audio + Transpose + PDF/MusicXML/MSCZ export)."""
+
+from __future__ import annotations
+
+import base64
+import html as html_lib
+import json
+import re
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from any2score.compiler import decompose_duration
+from any2score.schema import ScoreSpec
+from any2score.theory import (
+    STEP_TO_SEMITONE,
+    parse_beat_offset,
+    parse_chord,
+    parse_duration,
+    parse_key,
+    parse_pitch,
+    parse_time_signature,
+)
+from any2score.validator import validate_score
+
+_LETTERS = ["C", "D", "E", "F", "G", "A", "B"]
+
+
+def _safe_filename(title: str) -> str:
+    cleaned = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", title.strip()).strip("_")
+    return cleaned or "any2score_sheet"
+
+
+def _compute_system_groups(bars: list[dict[str, Any]]) -> list[list[int]]:
+    """Group bar array indices cleanly into phrase-aligned systems (3-4 bars per line)."""
+    groups: list[list[int]] = []
+    cur: list[int] = []
+
+    for idx, bar in enumerate(bars):
+        # Honor explicit system breaks, volta starts, or major section breaks
+        need_break = bool(cur) and (
+            bool(bar.get("systemBreak"))
+            or bool(bar.get("volta"))
+            or (
+                bool(bar.get("section"))
+                and len([i for i in cur if not bars[i]["pickup"]]) >= 3
+            )
+        )
+        if need_break:
+            groups.append(cur)
+            cur = []
+
+        cur.append(idx)
+
+        full_bars_in_cur = [i for i in cur if not bars[i]["pickup"]]
+        avg_notes = (
+            sum(len(bars[i]["notes"]) for i in full_bars_in_cur) / len(full_bars_in_cur)
+            if full_bars_in_cur
+            else 0
+        )
+        max_full = 3 if avg_notes >= 10 else 4
+
+        # Break immediately after a repeatEnd or dsText bar if we already have >= 3 full bars
+        should_end = len(full_bars_in_cur) >= max_full or (
+            (bar.get("repeatEnd") or bar.get("dsText")) and len(full_bars_in_cur) >= 3
+        )
+        if should_end:
+            groups.append(cur)
+            cur = []
+
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def _build_playback_sequence(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build playback sequence honoring |: ... :|, volta endings (1./2./3.), and Segno / D.S."""
+    has_repeats = any(b.get("repeatEnd") or b.get("dsText") for b in bars)
+    if not has_repeats:
+        seq: list[dict[str, Any]] = []
+        cur_label = "Score"
+        for idx, b in enumerate(bars):
+            if b.get("section"):
+                cur_label = b["section"]
+            seq.append({"idx": idx, "id": b["id"], "label": cur_label, "pass": 1})
+        return seq
+
+    # General roadmap interpreter supporting repeatStart, repeatEnd, volta 1/2/3, segno, dsText
+    repeat_start_idx = next((i for i, b in enumerate(bars) if b.get("repeatStart")), 0)
+    segno_idx = next((i for i, b in enumerate(bars) if b.get("segno")), repeat_start_idx)
+
+    # Map volta number -> (start_idx, span)
+    volta_starts: dict[int, tuple[int, int]] = {}
+    for i, b in enumerate(bars):
+        if b.get("voltaNum") is not None:
+            volta_starts[int(b["voltaNum"])] = (i, int(b.get("voltaSpan") or 1))
+
+    seq = []
+    idx = 0
+    pass_num = 1
+    cur_label = "Intro"
+    guard = 0
+    max_steps = len(bars) * 6
+
+    while 0 <= idx < len(bars) and guard < max_steps:
+        guard += 1
+        b = bars[idx]
+        if b.get("section"):
+            cur_label = b["section"]
+
+        # If entering volta 1 on pass > 1, jump to the matching volta for current pass_num
+        if b.get("voltaNum") == 1 and pass_num > 1 and pass_num in volta_starts:
+            idx = volta_starts[pass_num][0]
+            b = bars[idx]
+            if b.get("section"):
+                cur_label = b["section"]
+
+        label = f"{cur_label}" + (f" (Pass {pass_num})" if pass_num > 1 and not b.get("volta") else "")
+        seq.append({"idx": idx, "id": b["id"], "label": label, "pass": pass_num})
+
+        if b.get("repeatEnd") and pass_num == 1:
+            pass_num += 1
+            idx = repeat_start_idx
+            continue
+
+        if b.get("dsText") and pass_num < 3 and segno_idx < idx:
+            pass_num += 1
+            idx = segno_idx
+            continue
+
+        idx += 1
+
+    return seq
+
+
+def _build_chord_summary(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Summarize chord progressions grouped by section for the quick-reference panel."""
+    sections: list[dict[str, Any]] = []
+    cur_name = "Progression"
+    cur_chords: list[str] = []
+
+    def flush() -> None:
+        if cur_chords:
+            sections.append({"name": cur_name, "chords": cur_chords[:16]})
+
+    for b in bars:
+        sec = b.get("section")
+        if sec:
+            flush()
+            cur_name = sec
+            cur_chords = []
+        bar_chords = [ch["c"] for ch in b.get("chords", [])]
+        if bar_chords:
+            cur_chords.append(" → ".join(bar_chords))
+    flush()
+
+    # Deduplicate identical progressions & keep up to 4 concise rows
+    dedup: list[dict[str, Any]] = []
+    seen_sigs: set[str] = set()
+    for s in sections:
+        sig = "|".join(s["chords"])
+        if sig in seen_sigs:
+            continue
+        seen_sigs.add(sig)
+        dedup.append(s)
+        if len(dedup) >= 4:
+            break
+    return dedup
+
+
+def prepare_html_payload(
+    score: ScoreSpec,
+    mscz_bytes: bytes | None = None,
+    strict: bool = True,
+) -> dict[str, Any]:
+    """Convert a ScoreSpec into the compact JSON payload consumed by the interactive HTML viewer."""
+    if strict:
+        val = validate_score(score)
+        if not val.is_valid:
+            raise ValueError(
+                "Score validation failed before HTML rendering:\n" + val.format_report()
+            )
+
+    base_key = parse_key(score.key)
+    tonic_step = base_key.tonic[0]
+    tonic_alter = 1 if "#" in base_key.tonic else (-1 if "b" in base_key.tonic else 0)
+    tonic_pc = (STEP_TO_SEMITONE[tonic_step] + tonic_alter) % 12
+
+    rel_major = parse_key(base_key.relative_major_tonic)
+    rel_step = rel_major.tonic[0]
+    rel_alter = 1 if "#" in rel_major.tonic else (-1 if "b" in rel_major.tonic else 0)
+    rel_pc = (STEP_TO_SEMITONE[rel_step] + rel_alter) % 12
+
+    ts_info = parse_time_signature(score.time_signature)
+
+    bars_out: list[dict[str, Any]] = []
+    next_num = 0 if (score.measures and score.measures[0].pickup) else 1
+    current_ts = ts_info
+
+    for m_idx, measure in enumerate(score.measures):
+        m_num = measure.number if measure.number is not None else next_num
+        next_num = m_num + 1
+        if measure.time_signature:
+            current_ts = parse_time_signature(measure.time_signature)
+
+        chords_out = [
+            {
+                "b": float(parse_beat_offset(ce.beat)),
+                "c": parse_chord(ce.symbol).canonical,
+            }
+            for ce in measure.chords
+        ]
+
+        notes_out: list[dict[str, Any]] = []
+        total_beats = Fraction(0, 1)
+
+        for ne in measure.notes:
+            dur = parse_duration(ne.duration)
+            total_beats += dur
+            chunks = decompose_duration(dur)
+
+            verse_list: list[str] = []
+            if ne.lyrics:
+                verse_list = [s or "" for s in ne.lyrics]
+            elif ne.lyric is not None:
+                verse_list = [ne.lyric]
+
+            for c_idx, chunk in enumerate(chunks):
+                is_first = c_idx == 0
+                is_last = c_idx == len(chunks) - 1
+                tie_stop = (is_first and ne.tie in {"stop", "continue"}) or (not is_first)
+                tie_start = (is_last and ne.tie in {"start", "continue"}) or (not is_last)
+                if ne.is_rest or ne.is_slash:
+                    tie_stop = False
+                    tie_start = False
+
+                pitch_str: str | None = None
+                if not ne.is_rest and not ne.is_slash and ne.pitch:
+                    pitch_str = parse_pitch(ne.pitch).to_str()
+
+                l1 = verse_list[0] if (is_first and len(verse_list) >= 1) else ""
+                l2 = verse_list[1] if (is_first and len(verse_list) >= 2) else ""
+
+                notes_out.append(
+                    {
+                        "p": pitch_str,
+                        "slash": ne.is_slash,
+                        "d": float(chunk.duration),
+                        "num": chunk.duration.numerator,
+                        "den": chunk.duration.denominator,
+                        "type": chunk.note_type,
+                        "dots": chunk.dots,
+                        "trip": chunk.is_triplet,
+                        "ts": tie_start,
+                        "te": tie_stop,
+                        "l1": l1,
+                        "l2": l2,
+                    }
+                )
+
+        bars_out.append(
+            {
+                "idx": m_idx,
+                "id": m_num,
+                "pickup": measure.pickup,
+                "beats": float(total_beats),
+                "capacity": float(current_ts.quarter_capacity),
+                "tsBeats": current_ts.beats,
+                "tsBeatType": current_ts.beat_type,
+                "section": measure.section,
+                "repeatStart": measure.repeat_start,
+                "repeatEnd": measure.repeat_end,
+                "volta": f"{measure.ending}." if measure.ending is not None else None,
+                "voltaNum": measure.ending,
+                "voltaSpan": measure.ending_span or 1,
+                "segno": measure.segno,
+                "dsText": measure.ds_text,
+                "cue": measure.cue,
+                "rit": measure.rit,
+                "lyricTags": measure.lyric_tags,
+                "systemBreak": measure.system_break,
+                "barline": "final" if (measure.barline == "final" or (m_idx == len(score.measures) - 1 and not measure.repeat_end)) else measure.barline,
+                "chords": chords_out,
+                "notes": notes_out,
+            }
+        )
+
+    system_groups = _compute_system_groups(bars_out)
+    playback_seq = _build_playback_sequence(bars_out)
+    chord_summary = _build_chord_summary(bars_out)
+
+    # Auto form summary if not explicitly supplied
+    form_summary = score.form_summary
+    if not form_summary:
+        sec_names = [b["section"] for b in bars_out if b.get("section")]
+        form_summary = " → ".join(sec_names) if sec_names else f"{len(bars_out)} measures"
+
+    return {
+        "title": score.title,
+        "subtitle": score.subtitle or "",
+        "composer": score.composer or "",
+        "lyricist": score.lyricist or "",
+        "arranger": score.arranger or "any2score",
+        "capo": score.capo,
+        "melodyMode": score.melody_mode,
+        "fileSlug": _safe_filename(score.title),
+        "baseKey": {
+            "canonical": base_key.canonical,
+            "tonic": base_key.tonic,
+            "mode": base_key.mode,
+            "fifths": base_key.fifths,
+            "tonicLetterIdx": _LETTERS.index(tonic_step),
+            "tonicAlter": tonic_alter,
+            "tonicPc": tonic_pc,
+            "relMajorPc": rel_pc,
+            "relMajorLetterIdx": _LETTERS.index(rel_step),
+        },
+        "timeSignature": {
+            "beats": ts_info.beats,
+            "beatType": ts_info.beat_type,
+            "capacity": float(ts_info.quarter_capacity),
+            "canonical": ts_info.canonical,
+        },
+        "tempo": score.tempo,
+        "formSummary": form_summary,
+        "footerNote": score.footer_note or "",
+        "chordSummary": chord_summary,
+        "bars": bars_out,
+        "systemGroups": system_groups,
+        "playbackSeq": playback_seq,
+        "embeddedMsczB64": base64.b64encode(mscz_bytes).decode("ascii") if mscz_bytes else None,
+    }
+
+
+def render_interactive_html(
+    score: ScoreSpec,
+    mscz_bytes: bytes | None = None,
+    strict: bool = True,
+) -> str:
+    """Render a complete, zero-CDN interactive HTML5 sheet music application for a ScoreSpec."""
+    payload = prepare_html_payload(score=score, mscz_bytes=mscz_bytes, strict=strict)
+    json_blob = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    page_title = html_lib.escape(f"{score.title} — {payload['baseKey']['canonical']} 五線譜 + Chord")
+    h1_title = html_lib.escape(score.title)
+
+    credits_parts: list[str] = []
+    if score.composer:
+        credits_parts.append(f"曲：{score.composer}")
+    if score.lyricist:
+        credits_parts.append(f"詞：{score.lyricist}")
+    if score.capo:
+        credits_parts.append(f"Capo {score.capo}")
+    credits_html = html_lib.escape(" · ".join(credits_parts))
+
+    bpm = score.tempo
+    bpm_min = max(40, int(bpm * 0.55))
+    bpm_max = min(220, max(bpm + 40, int(bpm * 1.45)))
+
+    mscz_btn_html = (
+        '          <button id="btn-mscz" class="btn btn-secondary" '
+        'title="下載原生 MuseScore 4 檔案 (.mscz)">.mscz</button>\n'
+        if mscz_bytes
+        else ""
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{page_title}</title>
+  <style>
+    :root {{
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-fg: #ffffff;
+      --secondary: #f1f5f9;
+      --secondary-hover: #e2e8f0;
+      --secondary-fg: #0f172a;
+      --score-ink: #0f172a;
+      --score-staff: #64748b;
+      --score-chord: #1d4ed8;
+      --score-muted: #64748b;
+      --score-highlight: rgba(29, 78, 216, 0.12);
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }}
+    .page-shell {{
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 18px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }}
+    .card {{
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }}
+    .sticky-player {{
+      position: sticky;
+      top: 8px;
+      z-index: 40;
+      padding: 9px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+    }}
+    .toolbar {{
+      padding: 12px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+    .toolbar-row {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+    }}
+    .toolbar-row + .toolbar-row {{
+      padding-top: 11px;
+      border-top: 1px solid var(--border);
+    }}
+    .group {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }}
+    .divider {{
+      width: 1px;
+      height: 20px;
+      background: var(--border);
+      margin: 0 2px;
+    }}
+    .btn {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 120ms ease, opacity 120ms ease, border-color 120ms ease;
+      white-space: nowrap;
+    }}
+    .btn:disabled {{ opacity: 0.55; cursor: not-allowed; }}
+    .btn-primary {{
+      background: var(--primary);
+      color: var(--primary-fg);
+    }}
+    .btn-primary:hover:not(:disabled) {{ background: var(--primary-hover); }}
+    .btn-secondary {{
+      background: var(--secondary);
+      color: var(--secondary-fg);
+      border-color: var(--border);
+    }}
+    .btn-secondary:hover:not(:disabled) {{ background: var(--secondary-hover); }}
+    .btn-icon {{
+      width: 28px;
+      height: 30px;
+      padding: 0;
+      font-size: 14px;
+      font-weight: 700;
+    }}
+    .btn-ghost {{
+      height: 28px;
+      padding: 0 8px;
+      background: transparent;
+      color: var(--primary);
+      border: 1px solid transparent;
+      font-size: 11px;
+    }}
+    .btn-ghost:hover {{ background: var(--score-highlight); }}
+    .status-pill {{
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+      padding-left: 6px;
+    }}
+    .status-pill strong {{ color: var(--fg); }}
+    .transpose-box {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 6px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }}
+    .transpose-label {{
+      color: var(--muted);
+      font-weight: 600;
+      padding: 0 4px;
+    }}
+    .octave-val {{
+      min-width: 34px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--fg);
+    }}
+    select.sel {{
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .chk-pill {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--fg);
+      cursor: pointer;
+      user-select: none;
+    }}
+    .chk-plain {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }}
+    .chk-pill input, .chk-plain input {{ accent-color: var(--primary); cursor: pointer; }}
+    .bpm-wrap {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }}
+    .bpm-wrap input[type="range"] {{
+      width: 96px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }}
+    .bpm-val {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      color: var(--fg);
+      min-width: 58px;
+    }}
+    .seg-group {{
+      display: inline-flex;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }}
+    .seg-btn {{
+      height: 30px;
+      padding: 0 10px;
+      border: none;
+      background: var(--card);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }}
+    .seg-btn + .seg-btn {{ border-left: 1px solid var(--border); }}
+    .seg-btn.active {{
+      background: var(--primary);
+      color: var(--primary-fg);
+      font-weight: 600;
+    }}
+
+    /* Chord summary card */
+    .chord-summary {{
+      padding: 12px 16px;
+      font-size: 12px;
+    }}
+    .chord-summary-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }}
+    .chord-summary-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 6px 18px;
+    }}
+    .chord-prog-line {{
+      line-height: 1.5;
+    }}
+    .chord-prog-name {{
+      font-weight: 600;
+      color: var(--muted);
+      margin-right: 6px;
+    }}
+    .chord-prog-val {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      color: var(--score-chord);
+    }}
+
+    /* Score surface (always clean crisp white) */
+    .score-surface {{
+      padding: 26px 28px 28px;
+      background: #ffffff;
+    }}
+    .score-header {{
+      text-align: center;
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }}
+    .score-header h1 {{
+      margin: 0;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--score-ink);
+    }}
+    .score-subtitle {{
+      margin: 5px 0 0;
+      font-size: 13px;
+      color: var(--score-muted);
+    }}
+    .score-meta {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--score-muted);
+    }}
+    .key-badge {{
+      font-weight: 700;
+      color: var(--score-chord);
+    }}
+    .roadmap-bar {{
+      margin-bottom: 14px;
+      padding: 8px 12px;
+      border-radius: 9px;
+      background: var(--score-highlight);
+      color: var(--score-ink);
+      font-size: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+    .systems-root {{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-x: auto;
+    }}
+    .system-wrap {{ width: 100%; }}
+    .system-svg {{
+      width: 100%;
+      min-width: 680px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }}
+    .score-footer {{
+      margin-top: 20px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--score-muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+
+    /* SVG typography & interactive highlight */
+    .measure-hit {{
+      cursor: pointer;
+      fill: transparent;
+      transition: fill 110ms ease;
+    }}
+    .measure-hit:hover {{ fill: var(--score-highlight); }}
+    .measure-hit.active-bar {{ fill: var(--score-highlight); }}
+    .chord-text {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-weight: 700;
+      fill: var(--score-chord);
+    }}
+    .rehearsal-text {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-weight: 700;
+      fill: var(--score-ink);
+    }}
+    .helper-text {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      fill: var(--score-muted);
+    }}
+    .cue-text {{
+      font-family: "PingFang TC", "Noto Sans TC", sans-serif;
+      fill: var(--score-muted);
+    }}
+    .lyric-text {{
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      font-weight: 500;
+      fill: var(--score-ink);
+    }}
+    .jianpu-main {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-weight: 700;
+      fill: var(--score-ink);
+    }}
+    .note-main {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      fill: var(--score-ink);
+    }}
+    .lyric-prefix {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-weight: 700;
+      fill: var(--score-chord);
+    }}
+    .barnum-text {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      fill: var(--score-muted);
+    }}
+
+    @media (max-width: 640px) {{
+      .score-surface {{ padding: 16px 12px 20px; }}
+      .score-header h1 {{ font-size: 22px; }}
+    }}
+
+    @media print {{
+      body {{ background: #ffffff !important; color: #000000 !important; }}
+      .no-print {{ display: none !important; }}
+      .page-shell {{ max-width: none; padding: 0; gap: 0; }}
+      .card, .score-surface {{
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        --score-ink: #000000;
+        --score-staff: #333333;
+        --score-chord: #000000;
+        --score-muted: #444444;
+        --score-highlight: transparent;
+      }}
+      .system-wrap {{
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+
+    <!-- Compact Single-Row Sticky Playback Bar (always 1-click Pause/Stop!) -->
+    <div id="sticky-toolbar" class="no-print card sticky-player">
+      <div class="group">
+        <button id="btn-play" class="btn btn-primary" title="播放 / 暫停（快捷鍵：Space）">
+          <span id="play-icon">&#9654;</span>
+          <span id="play-label">Play</span>
+        </button>
+        <button id="btn-stop" class="btn btn-secondary" title="停止並回到開頭（快捷鍵：Esc）">Stop</button>
+        <label class="chk-plain" title="播放時自動捲動跟隨目前小節">
+          <input id="chk-follow" type="checkbox" checked />
+          <span>跟隨</span>
+        </label>
+        <span class="divider"></span>
+        <span class="status-pill"><strong id="playback-status">Ready</strong></span>
+      </div>
+
+      <div class="group">
+        <label class="bpm-wrap">
+          <span>Tempo</span>
+          <input id="rng-bpm" type="range" min="{bpm_min}" max="{bpm_max}" value="{bpm}" />
+          <span id="lbl-bpm" class="bpm-val">{bpm} BPM</span>
+        </label>
+        <label class="chk-plain">
+          <input id="chk-melody" type="checkbox" checked />
+          <span>Melody</span>
+        </label>
+        <label class="chk-plain">
+          <input id="chk-chords" type="checkbox" checked />
+          <span>Chords</span>
+        </label>
+        <label class="chk-plain">
+          <input id="chk-click" type="checkbox" />
+          <span>Metronome</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Score Settings, Transpose/Octave, Display & Export Controls -->
+    <div class="no-print card toolbar">
+      <div class="toolbar-row">
+        <div class="group">
+          <!-- Fixed Base Key + Transpose Control (NOT version-driven) -->
+          <div class="transpose-box" title="以原設定調性為基準進行即時移調（五線譜、和弦、試聽與匯出同步更新）">
+            <span class="transpose-label">Transpose</span>
+            <button id="btn-tr-down" class="btn btn-secondary btn-icon" title="降 1 個半音">−</button>
+            <select id="sel-transpose" class="sel" aria-label="Transpose semitones"></select>
+            <button id="btn-tr-up" class="btn btn-secondary btn-icon" title="升 1 個半音">+</button>
+          </div>
+
+          <!-- Melody Octave Shift Control (-2 .. +2 octaves) -->
+          <div class="transpose-box" title="調整五線譜旋律高低八度（−8va / +8va，和弦名與調號不變）">
+            <span class="transpose-label">Octave</span>
+            <button id="btn-oct-down" class="btn btn-secondary btn-icon" title="降一個八度 (−8va)">−</button>
+            <span id="lbl-octave" class="octave-val">0</span>
+            <button id="btn-oct-up" class="btn btn-secondary btn-icon" title="升一個八度 (+8va)">+</button>
+          </div>
+
+          <button id="btn-tr-reset" class="btn btn-ghost" style="display:none" title="重設移調與八度回原設定">Reset</button>
+        </div>
+
+        <div class="group">
+          <button id="btn-pdf" class="btn btn-primary" title="直接生成並下載多頁 A4 PDF（依目前移調、八度與顯示設定）">
+            <span id="pdf-label">下載 PDF</span>
+          </button>
+          <button id="btn-xml" class="btn btn-secondary" title="匯出 MusicXML 4.0，可直接用 MuseScore 4 開啟（含目前移調、八度與速度）">
+            MuseScore (.musicxml)
+          </button>
+{mscz_btn_html}          <button id="btn-print" class="btn btn-secondary">Print</button>
+        </div>
+      </div>
+
+      <div class="toolbar-row">
+        <div class="group">
+          <span style="font-size:12px;color:var(--muted);font-weight:600;">顯示：</span>
+          <label class="chk-pill" title="取消勾選即可隱藏五線譜，切換為純簡譜 / 和弦譜模式">
+            <input id="chk-staff" type="checkbox" checked />
+            <span>五線譜</span>
+          </label>
+          <label class="chk-pill">
+            <input id="chk-lyrics" type="checkbox" checked />
+            <span>歌詞</span>
+          </label>
+          <div class="seg-group" role="group" aria-label="Note overlay">
+            <button data-overlay="none" class="seg-btn">無標記</button>
+            <button data-overlay="jianpu" class="seg-btn active">簡譜</button>
+            <button data-overlay="notes" class="seg-btn">C D E</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chord Progression Quick Reference -->
+    <div id="chord-summary" class="no-print card chord-summary"></div>
+
+    <!-- Main Sheet Music Surface -->
+    <div id="score-surface" class="card score-surface">
+      <header class="score-header">
+        <h1>{h1_title}</h1>
+        <p id="hdr-subtitle" class="score-subtitle"></p>
+        <div class="score-meta">
+          <div id="hdr-key-badge" class="key-badge"></div>
+          <div>{credits_html}</div>
+        </div>
+      </header>
+
+      <div class="roadmap-bar">
+        <span id="roadmap-text"></span>
+        <span class="no-print" style="color:var(--score-muted)">提示：點擊任一小節開始試聽 · Space 暫停/播放 · Esc 停止</span>
+      </div>
+
+      <div id="systems-root" class="systems-root"></div>
+
+      <footer class="score-footer">
+        <div id="footer-left"></div>
+        <div id="footer-right"></div>
+      </footer>
+    </div>
+  </div>
+
+  <script id="score-data" type="application/json">{json_blob}</script>
+  <script>
+  (function () {{
+    "use strict";
+
+    const SCORE = JSON.parse(document.getElementById("score-data").textContent);
+
+    // =========================================================================
+    // 1. MUSIC THEORY & GENERAL DIATONIC TRANSPOSITION FROM FIXED BASE KEY
+    // =========================================================================
+    const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
+    const NAT_SEMI = [0, 2, 4, 5, 7, 9, 11];
+    const SHARP_LETTER_ORDER = [3, 0, 4, 1, 5, 2, 6];
+    const SHARP_STAFF_STEPS  = [8, 5, 9, 6, 3, 7, 4];
+    const FLAT_LETTER_ORDER  = [6, 2, 5, 1, 4, 0, 3];
+    const FLAT_STAFF_STEPS   = [4, 7, 3, 6, 2, 5, 1];
+
+    const MAJOR_KEYS_BY_PC = [
+      {{ tonic: "C",  letterIdx: 0, alter: 0,  fifths: 0  }},
+      {{ tonic: "Db", letterIdx: 1, alter: -1, fifths: -5 }},
+      {{ tonic: "D",  letterIdx: 1, alter: 0,  fifths: 2  }},
+      {{ tonic: "Eb", letterIdx: 2, alter: -1, fifths: -3 }},
+      {{ tonic: "E",  letterIdx: 2, alter: 0,  fifths: 4  }},
+      {{ tonic: "F",  letterIdx: 3, alter: 0,  fifths: -1 }},
+      {{ tonic: "F#", letterIdx: 3, alter: 1,  fifths: 6  }},
+      {{ tonic: "G",  letterIdx: 4, alter: 0,  fifths: 1  }},
+      {{ tonic: "Ab", letterIdx: 5, alter: -1, fifths: -4 }},
+      {{ tonic: "A",  letterIdx: 5, alter: 0,  fifths: 3  }},
+      {{ tonic: "Bb", letterIdx: 6, alter: -1, fifths: -2 }},
+      {{ tonic: "B",  letterIdx: 6, alter: 0,  fifths: 5  }}
+    ];
+    const MINOR_KEYS_BY_PC = [
+      {{ tonic: "C",  letterIdx: 0, alter: 0,  fifths: -3 }},
+      {{ tonic: "C#", letterIdx: 0, alter: 1,  fifths: 4  }},
+      {{ tonic: "D",  letterIdx: 1, alter: 0,  fifths: -1 }},
+      {{ tonic: "Eb", letterIdx: 2, alter: -1, fifths: -6 }},
+      {{ tonic: "E",  letterIdx: 2, alter: 0,  fifths: 1  }},
+      {{ tonic: "F",  letterIdx: 3, alter: 0,  fifths: -4 }},
+      {{ tonic: "F#", letterIdx: 3, alter: 1,  fifths: 3  }},
+      {{ tonic: "G",  letterIdx: 4, alter: 0,  fifths: -2 }},
+      {{ tonic: "G#", letterIdx: 4, alter: 1,  fifths: 5  }},
+      {{ tonic: "A",  letterIdx: 5, alter: 0,  fifths: 0  }},
+      {{ tonic: "Bb", letterIdx: 6, alter: -1, fifths: -5 }},
+      {{ tonic: "B",  letterIdx: 6, alter: 0,  fifths: 2  }}
+    ];
+
+    function formatAcc(alter) {{
+      if (alter === 1) return "♯";
+      if (alter === -1) return "♭";
+      if (alter === 2) return "𝄪";
+      if (alter === -2) return "𝄫";
+      return "";
+    }}
+
+    function prettyKeyName(tonic, mode) {{
+      const disp = tonic.replace("#", "♯").replace("b", "♭");
+      return mode === "minor" ? `${{disp}} Minor` : `${{disp}} Major`;
+    }}
+
+    function fifthsBadge(fifths) {{
+      if (fifths === 0) return "0 升降";
+      return fifths > 0 ? `${{fifths}}♯` : `${{-fifths}}♭`;
+    }}
+
+    function buildTransposeState(deltaSemi, octShift = 0) {{
+      const bk = SCORE.baseKey;
+      const targetPc = ((bk.tonicPc + deltaSemi) % 12 + 12) % 12;
+      const table = bk.mode === "minor" ? MINOR_KEYS_BY_PC : MAJOR_KEYS_BY_PC;
+      const target = deltaSemi === 0
+        ? {{ tonic: bk.tonic, letterIdx: bk.tonicLetterIdx, alter: bk.tonicAlter, fifths: bk.fifths }}
+        : table[targetPc];
+
+      // Diatonic letter delta matching the sign of deltaSemi so pitch contour shifts naturally
+      let dStep = target.letterIdx - bk.tonicLetterIdx;
+      if (deltaSemi > 0 && dStep < 0) dStep += 7;
+      if (deltaSemi < 0 && dStep > 0) dStep -= 7;
+      if (deltaSemi === 0) dStep = 0;
+
+      const keyLabel = prettyKeyName(target.tonic, bk.mode);
+      const octTag = octShift === 0 ? "" : ` · ${{octShift > 0 ? "+" : ""}}${{octShift}} Oct`;
+      const trTag = deltaSemi === 0
+        ? `Base Key: ${{keyLabel}}${{octTag}}`
+        : `${{keyLabel}} (Transpose ${{deltaSemi > 0 ? "+" : ""}}${{deltaSemi}}${{octTag}})`;
+      const shortKey = target.tonic.replace("#", "♯").replace("b", "♭") + (bk.mode === "minor" ? "m" : "");
+
+      return {{
+        deltaSemi,
+        octShift,
+        dStep,
+        melodyDStep: dStep + octShift * 7,
+        melodyDSemi: deltaSemi + octShift * 12,
+        tonic: target.tonic,
+        mode: bk.mode,
+        fifths: target.fifths,
+        keyLabel,
+        shortKey,
+        badgeLabel: trTag,
+        sigText: fifthsBadge(target.fifths)
+      }};
+    }}
+
+    function parsePitch(str) {{
+      if (!str) return null;
+      const m = /^([A-G])(#{{1,2}}|b{{1,2}})?(-?\\d+)$/.exec(str);
+      if (!m) return null;
+      const letterIdx = LETTERS.indexOf(m[1]);
+      const acc = m[2] || "";
+      const alter = acc === "#" ? 1 : acc === "##" ? 2 : acc === "b" ? -1 : acc === "bb" ? -2 : 0;
+      const octave = parseInt(m[3], 10);
+      return {{ letterIdx, alter, octave }};
+    }}
+
+    function transposePitch(pitchStr, trState, includeOctave = true) {{
+      if (!pitchStr) return null;
+      const p = parsePitch(pitchStr);
+      if (!p) return null;
+      const stepDelta = includeOctave ? trState.melodyDStep : trState.dStep;
+      const semiDelta = includeOctave ? trState.melodyDSemi : trState.deltaSemi;
+      const baseDiatonic = p.octave * 7 + p.letterIdx;
+      const baseSemi = p.octave * 12 + NAT_SEMI[p.letterIdx] + p.alter;
+      const newDiatonic = baseDiatonic + stepDelta;
+      const newOctave = Math.floor(newDiatonic / 7);
+      const newLetterIdx = ((newDiatonic % 7) + 7) % 7;
+      const newSemi = baseSemi + semiDelta;
+      const natSemi = newOctave * 12 + NAT_SEMI[newLetterIdx];
+      let newAlter = newSemi - natSemi;
+      // Guard against triple accidentals by enharmonic respelling if ever encountered
+      let finalLetterIdx = newLetterIdx;
+      let finalOctave = newOctave;
+      let finalDiatonic = newDiatonic;
+      if (newAlter > 2 || newAlter < -2) {{
+        const pc = ((newSemi % 12) + 12) % 12;
+        const preferFlat = trState.fifths < 0;
+        const fallback = preferFlat
+          ? [[0,0],[1,-1],[1,0],[2,-1],[2,0],[3,0],[4,-1],[4,0],[5,-1],[5,0],[6,-1],[6,0]]
+          : [[0,0],[0,1],[1,0],[1,1],[2,0],[3,0],[3,1],[4,0],[4,1],[5,0],[5,1],[6,0]];
+        finalLetterIdx = fallback[pc][0];
+        newAlter = fallback[pc][1];
+        finalOctave = Math.floor(newSemi / 12);
+        finalDiatonic = finalOctave * 7 + finalLetterIdx;
+      }}
+      const staffStep = finalDiatonic - (4 * 7 + 2); // E4 = 0
+      return {{
+        letterIdx: finalLetterIdx,
+        letter: LETTERS[finalLetterIdx],
+        alter: newAlter,
+        octave: finalOctave,
+        staffStep,
+        midi: newSemi + 12
+      }};
+    }}
+
+    function formatPitchName(tp) {{
+      return tp.letter + formatAcc(tp.alter) + tp.octave;
+    }}
+
+    function keySigAlters(fifths) {{
+      const map = [0, 0, 0, 0, 0, 0, 0];
+      if (fifths > 0) {{
+        for (let i = 0; i < fifths; i++) map[SHARP_LETTER_ORDER[i]] = 1;
+      }} else if (fifths < 0) {{
+        for (let i = 0; i < -fifths; i++) map[FLAT_LETTER_ORDER[i]] = -1;
+      }}
+      return map;
+    }}
+
+    function transposeNoteToken(token, trState) {{
+      const m = /^([A-G])([#b]?)$/.exec(token);
+      if (!m) return token;
+      const tp = transposePitch(m[1] + m[2] + "4", trState, false);
+      if (!tp) return token;
+      return tp.letter + formatAcc(tp.alter);
+    }}
+
+    function transposeChord(chordStr, trState) {{
+      if (!chordStr) return "";
+      if (chordStr === "N.C.") return "N.C.";
+      // Preserve arrow separators if used in summary strings
+      if (chordStr.includes(" → ")) {{
+        return chordStr.split(" → ").map(c => transposeChord(c.trim(), trState)).join(" → ");
+      }}
+      const parts = chordStr.split("/");
+      const mainMatch = /^([A-G][#b]?)(.*)$/.exec(parts[0]);
+      if (!mainMatch) return chordStr;
+      let out = transposeNoteToken(mainMatch[1], trState) + mainMatch[2].replace(/b5/g, "♭5").replace(/b9/g, "♭9").replace(/#9/g, "♯9").replace(/#11/g, "♯11").replace(/#5/g, "♯5");
+      if (parts.length > 1) {{
+        const bassToken = parts[1].trim();
+        if (/^[A-G][#b]?$/.test(bassToken)) {{
+          out += "/" + transposeNoteToken(bassToken, trState);
+        }} else {{
+          out += "/" + bassToken;
+        }}
+      }}
+      return out;
+    }}
+
+    // Movable-Do Jianpu relative to the song's base relative major tonic
+    const MAJOR_DEGREE_SEMI = [0, 2, 4, 5, 7, 9, 11];
+    function jianpuParts(basePitchStr, octOffset = 0) {{
+      if (!basePitchStr) return null;
+      const p = parsePitch(basePitchStr);
+      if (!p) return null;
+      const relPc = SCORE.baseKey.relMajorPc;
+      const baseOctave = relPc <= 7 ? 4 : 3;
+      const tonicMidi = (baseOctave + 1) * 12 + relPc;
+      const noteMidi = (p.octave + 1) * 12 + NAT_SEMI[p.letterIdx] + p.alter;
+      const relSemi = noteMidi - tonicMidi;
+      const octShift = Math.floor(relSemi / 12) + octOffset;
+      const pcInScale = ((relSemi % 12) + 12) % 12;
+
+      const exactIdx = MAJOR_DEGREE_SEMI.indexOf(pcInScale);
+      if (exactIdx !== -1) {{
+        return {{ deg: String(exactIdx + 1), acc: "", octShift }};
+      }}
+      // Chromatic degree spelling (use flat for b7/b3/b6, sharp for #4/#1)
+      const chromMap = {{
+        1: {{ deg: "1", acc: "♯" }},
+        3: {{ deg: "3", acc: "♭" }},
+        6: {{ deg: "4", acc: "♯" }},
+        8: {{ deg: "5", acc: "♯" }},
+        10: {{ deg: "7", acc: "♭" }}
+      }};
+      const c = chromMap[pcInScale] || {{ deg: "1", acc: "" }};
+      return {{ deg: c.deg, acc: c.acc, octShift }};
+    }}
+
+    function jianpuInlineLabel(basePitchStr, octOffset = 0) {{
+      const jp = jianpuParts(basePitchStr, octOffset);
+      if (!jp) return "0";
+      const oct = jp.octShift >= 2 ? "˙˙" : jp.octShift === 1 ? "˙" : jp.octShift === -1 ? "," : jp.octShift <= -2 ? ",," : "";
+      return jp.acc + jp.deg + oct;
+    }}
+
+    // Accurate chord-tone voicing for Web Audio accompaniment (handles slash bass cleanly!)
+    function chordToMidis(chordStr, deltaSemi) {{
+      if (!chordStr || chordStr === "N.C.") return [];
+      const parts = chordStr.split("/");
+      const m = /^([A-G])([#b]?)(.*)$/.exec(parts[0]);
+      if (!m) return [];
+      const rootPc = (NAT_SEMI[LETTERS.indexOf(m[1])] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + 12) % 12;
+      const qual = m[3];
+      let intervals = [0, 4, 7];
+      if (qual === "m") intervals = [0, 3, 7];
+      else if (qual === "m7") intervals = [0, 3, 7, 10];
+      else if (qual === "m9") intervals = [0, 3, 7, 10, 14];
+      else if (qual === "7" || qual === "9") intervals = [0, 4, 7, 10];
+      else if (qual === "maj7" || qual === "maj9") intervals = [0, 4, 7, 11];
+      else if (qual === "sus4" || qual === "7sus4") intervals = [0, 5, 7, ...(qual.includes("7") ? [10] : [])];
+      else if (qual === "sus2") intervals = [0, 2, 7];
+      else if (qual === "dim") intervals = [0, 3, 6];
+      else if (qual === "dim7") intervals = [0, 3, 6, 9];
+      else if (qual === "m7b5") intervals = [0, 3, 6, 10];
+      else if (qual === "aug") intervals = [0, 4, 8];
+      else if (qual === "add9" || qual === "6") intervals = [0, 4, 7, qual === "6" ? 9 : 14];
+
+      let bassPc = rootPc;
+      if (parts.length > 1) {{
+        const bm = /^([A-G])([#b]?)$/.exec(parts[1]);
+        if (bm) bassPc = (NAT_SEMI[LETTERS.indexOf(bm[1])] + (bm[2] === "#" ? 1 : bm[2] === "b" ? -1 : 0) + 12) % 12;
+      }}
+      const trBassPc = ((bassPc + deltaSemi) % 12 + 12) % 12;
+      const trRootPc = ((rootPc + deltaSemi) % 12 + 12) % 12;
+      const bassMidi = 36 + trBassPc + (trBassPc < 4 ? 12 : 0);
+      const upper = intervals.slice(0, 4).map(iv => {{
+        let note = 48 + trRootPc + iv;
+        while (note > 64) note -= 12;
+        while (note < 48) note += 12;
+        return note;
+      }});
+      return [bassMidi, ...upper];
+    }}
+
+    // =========================================================================
+    // 2. PRECISION VECTOR SVG MUSIC ENGRAVER (SUPPORTS 16THS, TRIPLETS, SLASH)
+    // =========================================================================
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const VIEW_W = 940;
+    const LINE_GAP = 10;
+    const BASE_STAFF_TOP = 72;
+    let STAFF_TOP = BASE_STAFF_TOP;
+    let STAFF_BOT = STAFF_TOP + 4 * LINE_GAP; // 112
+    const LEFT_PAD = 12;
+    const RIGHT_PAD = 12;
+
+    function el(tag, attrs = {{}}, text = null) {{
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {{
+        if (v !== null && v !== undefined) node.setAttribute(k, String(v));
+      }}
+      if (text !== null) node.textContent = text;
+      return node;
+    }}
+
+    function stepToY(staffStep) {{
+      return STAFF_BOT - staffStep * (LINE_GAP / 2);
+    }}
+
+    function drawTrebleClef(g, x) {{
+      const yG = STAFF_TOP + 30;
+      const cg = el("g", {{
+        transform: `translate(${{x}}, ${{yG}})`,
+        fill: "none",
+        stroke: "var(--score-ink)",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round"
+      }});
+      cg.appendChild(el("path", {{
+        d: [
+          "M 2 2",
+          "C -3 2, -6 -2, -5 -7",
+          "C -4 -12, 3 -14, 7 -10",
+          "C 12 -5, 11 5, 3 9",
+          "C -5 13, -13 6, -12 -4",
+          "C -11 -16, 4 -24, 6 -36",
+          "C 7 -44, 3 -49, 0 -46",
+          "C -4 -42, -3 -30, 0 -14",
+          "L 3 16",
+          "C 4 22, 0 26, -5 25",
+          "C -8 24, -9 21, -7 19"
+        ].join(" "),
+        "stroke-width": "2.1"
+      }}));
+      cg.appendChild(el("circle", {{ cx: -6.5, cy: 19.5, r: 2.1, fill: "var(--score-ink)", stroke: "none" }}));
+      g.appendChild(cg);
+    }}
+
+    function drawSharp(g, x, y, scale = 1) {{
+      const sg = el("g", {{ transform: `translate(${{x}}, ${{y}}) scale(${{scale}})`, stroke: "var(--score-ink)" }});
+      sg.appendChild(el("line", {{ x1: -2.3, y1: -8, x2: -2.3, y2: 8.5, "stroke-width": 1.25 }}));
+      sg.appendChild(el("line", {{ x1: 2.3,  y1: -8.5, x2: 2.3,  y2: 8,   "stroke-width": 1.25 }}));
+      sg.appendChild(el("line", {{ x1: -5.2, y1: -2.0, x2: 5.2,  y2: -4.2, "stroke-width": 2.3 }}));
+      sg.appendChild(el("line", {{ x1: -5.2, y1: 4.2,  x2: 5.2,  y2: 2.0,  "stroke-width": 2.3 }}));
+      g.appendChild(sg);
+    }}
+
+    function drawFlat(g, x, y, scale = 1) {{
+      const fg = el("g", {{ transform: `translate(${{x}}, ${{y}}) scale(${{scale}})`, fill: "none", stroke: "var(--score-ink)" }});
+      fg.appendChild(el("line", {{ x1: -2.5, y1: -12, x2: -2.5, y2: 4.5, "stroke-width": 1.4 }}));
+      fg.appendChild(el("path", {{
+        d: "M -2.5 -1.5 C 1.5 -5.2, 6.2 -2.2, 4.0 1.4 C 2.3 3.8, -0.8 4.8, -2.5 4.8",
+        "stroke-width": 1.85,
+        "stroke-linejoin": "round"
+      }}));
+      g.appendChild(fg);
+    }}
+
+    function drawNatural(g, x, y, scale = 1) {{
+      const ng = el("g", {{ transform: `translate(${{x}}, ${{y}}) scale(${{scale}})`, stroke: "var(--score-ink)" }});
+      ng.appendChild(el("line", {{ x1: -2.4, y1: -9.5, x2: -2.4, y2: 3.8,  "stroke-width": 1.25 }}));
+      ng.appendChild(el("line", {{ x1: 2.4,  y1: -3.8, x2: 2.4,  y2: 9.5,  "stroke-width": 1.25 }}));
+      ng.appendChild(el("line", {{ x1: -2.8, y1: -2.2, x2: 2.8,  y2: -4.0, "stroke-width": 2.2 }}));
+      ng.appendChild(el("line", {{ x1: -2.8, y1: 4.0,  x2: 2.8,  y2: 2.2,  "stroke-width": 2.2 }}));
+      g.appendChild(ng);
+    }}
+
+    function drawAccidental(g, alter, x, y) {{
+      if (alter === 1) drawSharp(g, x, y, 0.80);
+      else if (alter === -1) drawFlat(g, x, y, 0.82);
+      else if (alter === 0) drawNatural(g, x, y, 0.80);
+      else if (alter === 2) {{ drawSharp(g, x - 3, y, 0.72); drawSharp(g, x + 3, y, 0.72); }}
+      else if (alter === -2) {{ drawFlat(g, x - 3, y, 0.74); drawFlat(g, x + 3, y, 0.74); }}
+    }}
+
+    function drawKeySignature(g, xStart, fifths) {{
+      let x = xStart;
+      if (fifths > 0) {{
+        for (let i = 0; i < fifths; i++) {{
+          drawSharp(g, x, stepToY(SHARP_STAFF_STEPS[i]), 0.88);
+          x += 10.5;
+        }}
+      }} else if (fifths < 0) {{
+        for (let i = 0; i < -fifths; i++) {{
+          drawFlat(g, x, stepToY(FLAT_STAFF_STEPS[i]), 0.88);
+          x += 9.5;
+        }}
+      }}
+      return x;
+    }}
+
+    function drawTimeSig(g, x, beats, beatType) {{
+      g.appendChild(el("text", {{
+        x, y: STAFF_TOP + 17.5, "text-anchor": "middle",
+        "font-family": "Georgia, 'Times New Roman', serif",
+        "font-size": 21, "font-weight": 700, fill: "var(--score-ink)"
+      }}, String(beats)));
+      g.appendChild(el("text", {{
+        x, y: STAFF_TOP + 37.5, "text-anchor": "middle",
+        "font-family": "Georgia, 'Times New Roman', serif",
+        "font-size": 21, "font-weight": 700, fill: "var(--score-ink)"
+      }}, String(beatType)));
+    }}
+
+    function drawSegno(g, x, y) {{
+      const sg = el("g", {{ transform: `translate(${{x}}, ${{y}})`, stroke: "var(--score-ink)", fill: "none" }});
+      sg.appendChild(el("path", {{
+        d: "M 3 -6.5 C -1 -8, -4.5 -5, -2.5 -2 C -0.5 0.5, 4 1, 3 5 C 2 7.5, -2 7.5, -4 5.5",
+        "stroke-width": 1.6, "stroke-linecap": "round"
+      }}));
+      sg.appendChild(el("line", {{ x1: -5.5, y1: 6.5, x2: 5.5, y2: -6.5, "stroke-width": 1.3 }}));
+      sg.appendChild(el("circle", {{ cx: -4.8, cy: -1.5, r: 1.3, fill: "var(--score-ink)", stroke: "none" }}));
+      sg.appendChild(el("circle", {{ cx: 4.8, cy: 1.5, r: 1.3, fill: "var(--score-ink)", stroke: "none" }}));
+      g.appendChild(sg);
+    }}
+
+    function drawRest(g, x, nt) {{
+      const type = nt.type;
+      if (type === "whole") {{
+        g.appendChild(el("rect", {{ x: x - 6, y: STAFF_TOP + 10, width: 12, height: 5, fill: "var(--score-ink)" }}));
+      }} else if (type === "half") {{
+        g.appendChild(el("rect", {{ x: x - 6, y: STAFF_TOP + 15, width: 12, height: 5, fill: "var(--score-ink)" }}));
+      }} else if (type === "quarter") {{
+        const rg = el("g", {{ transform: `translate(${{x}}, ${{STAFF_TOP + 20}})`, fill: "none", stroke: "var(--score-ink)" }});
+        rg.appendChild(el("path", {{
+          d: "M -2 -12 L 3 -5 L -2.5 1.5 L 3.2 8.5 C 0 7.5, -3.5 9.5, -1.5 13",
+          "stroke-width": 2.1, "stroke-linecap": "round", "stroke-linejoin": "round"
+        }}));
+        g.appendChild(rg);
+      }} else if (type === "16th" || type === "32nd") {{
+        const rg = el("g", {{ transform: `translate(${{x}}, ${{STAFF_TOP + 20}})`, fill: "none", stroke: "var(--score-ink)" }});
+        rg.appendChild(el("circle", {{ cx: -2.2, cy: -6.5, r: 2.0, fill: "var(--score-ink)", stroke: "none" }}));
+        rg.appendChild(el("circle", {{ cx: -3.5, cy: 0.0, r: 2.0, fill: "var(--score-ink)", stroke: "none" }}));
+        rg.appendChild(el("path", {{
+          d: "M -1.6 -5.5 C 1 -4.5, 3 -6.5, 4.2 -8.5 L -1.5 12 M -2.8 0.8 C 0 1.6, 2 -0.3, 3.0 -2.0",
+          "stroke-width": 1.55, "stroke-linecap": "round"
+        }}));
+        g.appendChild(rg);
+      }} else {{
+        const rg = el("g", {{ transform: `translate(${{x}}, ${{STAFF_TOP + 20}})`, fill: "none", stroke: "var(--score-ink)" }});
+        rg.appendChild(el("circle", {{ cx: -2.8, cy: -4.5, r: 2.2, fill: "var(--score-ink)", stroke: "none" }}));
+        rg.appendChild(el("path", {{
+          d: "M -2.2 -3.5 C 1 -2.5, 3 -4.5, 4.2 -7 L -0.5 10.5",
+          "stroke-width": 1.65, "stroke-linecap": "round"
+        }}));
+        g.appendChild(rg);
+      }}
+      if (nt.dots > 0) {{
+        g.appendChild(el("circle", {{ cx: x + 8.5, cy: STAFF_TOP + 15, r: 1.9, fill: "var(--score-ink)" }}));
+      }}
+    }}
+
+    function drawLedgerLines(g, x, staffStep) {{
+      if (staffStep <= -2) {{
+        for (let s = -2; s >= staffStep; s -= 2) {{
+          const y = stepToY(s);
+          g.appendChild(el("line", {{ x1: x - 9, y1: y, x2: x + 9, y2: y, stroke: "var(--score-ink)", "stroke-width": 1.15 }}));
+        }}
+      }} else if (staffStep >= 10) {{
+        for (let s = 10; s <= staffStep; s += 2) {{
+          const y = stepToY(s);
+          g.appendChild(el("line", {{ x1: x - 9, y1: y, x2: x + 9, y2: y, stroke: "var(--score-ink)", "stroke-width": 1.15 }}));
+        }}
+      }}
+    }}
+
+    function drawNotehead(g, x, y, nt) {{
+      if (nt.slash) {{
+        g.appendChild(el("polygon", {{
+          points: `${{x - 5.5}},${{y + 4.5}} ${{x + 1.5}},${{y - 5.5}} ${{x + 5.5}},${{y - 4.5}} ${{x - 1.5}},${{y + 5.5}}`,
+          fill: "var(--score-ink)"
+        }}));
+        return;
+      }}
+      if (nt.type === "whole") {{
+        g.appendChild(el("ellipse", {{
+          cx: x, cy: y, rx: 6.4, ry: 4.4, fill: "none", stroke: "var(--score-ink)", "stroke-width": 1.85
+        }}));
+        g.appendChild(el("ellipse", {{
+          cx: x, cy: y, rx: 3.0, ry: 3.7, transform: `rotate(24 ${{x}} ${{y}})`,
+          fill: "none", stroke: "var(--score-ink)", "stroke-width": 0.9
+        }}));
+      }} else if (nt.type === "half") {{
+        g.appendChild(el("ellipse", {{
+          cx: x, cy: y, rx: 5.6, ry: 4.0, transform: `rotate(-22 ${{x}} ${{y}})`,
+          fill: "none", stroke: "var(--score-ink)", "stroke-width": 1.8
+        }}));
+      }} else {{
+        g.appendChild(el("ellipse", {{
+          cx: x, cy: y, rx: 5.3, ry: 3.9, transform: `rotate(-22 ${{x}} ${{y}})`,
+          fill: "var(--score-ink)"
+        }}));
+      }}
+    }}
+
+    function drawDots(g, x, staffStep, count) {{
+      const dotY = (staffStep % 2 === 0) ? stepToY(staffStep) - 3.2 : stepToY(staffStep);
+      for (let k = 0; k < count; k++) {{
+        g.appendChild(el("circle", {{ cx: x + 9.2 + k * 4.6, cy: dotY, r: 1.9, fill: "var(--score-ink)" }}));
+      }}
+    }}
+
+    function drawFlag(g, stemX, stemEndY, dir, flagCount) {{
+      for (let f = 0; f < flagCount; f++) {{
+        const dy = dir === 1 ? f * 6.5 : -f * 6.5;
+        const y0 = stemEndY + dy;
+        const path = dir === 1
+          ? `M ${{stemX}} ${{y0}} C ${{stemX + 3}} ${{y0 + 5}}, ${{stemX + 9}} ${{y0 + 9}}, ${{stemX + 6.5}} ${{y0 + 16}}`
+          : `M ${{stemX}} ${{y0}} C ${{stemX + 3}} ${{y0 - 5}}, ${{stemX + 9}} ${{y0 - 9}}, ${{stemX + 6.5}} ${{y0 - 16}}`;
+        g.appendChild(el("path", {{
+          d: path, fill: "none", stroke: "var(--score-ink)", "stroke-width": 1.9, "stroke-linecap": "round"
+        }}));
+      }}
+    }}
+
+    function drawTie(g, x1, x2, y, stemDir) {{
+      const sign = stemDir === 1 ? 1 : -1;
+      const yOff = y + sign * 6.5;
+      const bow = Math.min(11, Math.max(6.2, (x2 - x1) * 0.16)) * sign;
+      const midX = (x1 + x2) / 2;
+      g.appendChild(el("path", {{
+        d: `M ${{x1}} ${{yOff}} Q ${{midX}} ${{yOff + bow}} ${{x2}} ${{yOff}}`,
+        fill: "none", stroke: "var(--score-ink)", "stroke-width": 1.6, "stroke-linecap": "round"
+      }}));
+    }}
+
+    function drawBarlineY(g, x, kind, yTop, yBot) {{
+      const yMid = (yTop + yBot) / 2;
+      if (kind === "final") {{
+        g.appendChild(el("line", {{ x1: x - 5.5, y1: yTop, x2: x - 5.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 1.2 }}));
+        g.appendChild(el("line", {{ x1: x - 1.5, y1: yTop, x2: x - 1.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 3.5 }}));
+      }} else if (kind === "double") {{
+        g.appendChild(el("line", {{ x1: x - 4.5, y1: yTop, x2: x - 4.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 1.2 }}));
+        g.appendChild(el("line", {{ x1: x - 0.8, y1: yTop, x2: x - 0.8, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 1.2 }}));
+      }} else if (kind === "repeatEnd") {{
+        g.appendChild(el("line", {{ x1: x - 5.5, y1: yTop, x2: x - 5.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 1.2 }}));
+        g.appendChild(el("line", {{ x1: x - 1.5, y1: yTop, x2: x - 1.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 3.5 }}));
+        g.appendChild(el("circle", {{ cx: x - 10, cy: yMid - 5, r: 2.0, fill: "var(--score-ink)" }}));
+        g.appendChild(el("circle", {{ cx: x - 10, cy: yMid + 5, r: 2.0, fill: "var(--score-ink)" }}));
+      }} else if (kind === "repeatStart") {{
+        g.appendChild(el("line", {{ x1: x + 1.5, y1: yTop, x2: x + 1.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 3.5 }}));
+        g.appendChild(el("line", {{ x1: x + 5.5, y1: yTop, x2: x + 5.5, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 1.2 }}));
+        g.appendChild(el("circle", {{ cx: x + 10, cy: yMid - 5, r: 2.0, fill: "var(--score-ink)" }}));
+        g.appendChild(el("circle", {{ cx: x + 10, cy: yMid + 5, r: 2.0, fill: "var(--score-ink)" }}));
+      }} else {{
+        g.appendChild(el("line", {{ x1: x, y1: yTop, x2: x, y2: yBot, stroke: "var(--score-ink)", "stroke-width": 1.15 }}));
+      }}
+    }}
+
+    function drawChordLabel(g, x, y, text) {{
+      const t = el("text", {{ x, y, class: "chord-text", "font-size": 15 }});
+      const slashParts = text.split("/");
+      const m = /^([A-G][♯♭]?)(m|maj|sus|dim|aug|add)?(7|9|11|13|6|4|2)?(.*)$/.exec(slashParts[0]);
+      if (m) {{
+        t.appendChild(el("tspan", {{}}, m[1]));
+        if (m[2]) t.appendChild(el("tspan", {{ "font-size": 13 }}, m[2]));
+        if (m[3]) t.appendChild(el("tspan", {{ "font-size": 11.5, dy: -3.5 }}, m[3]));
+        if (m[4]) t.appendChild(el("tspan", {{ "font-size": 11.5, dy: m[3] ? 3.5 : 0 }}, m[4]));
+        if (slashParts.length > 1) {{
+          t.appendChild(el("tspan", {{ "font-size": 13, dy: (m[3] && !m[4]) ? 3.5 : 0 }}, "/" + slashParts[1]));
+        }}
+      }} else {{
+        t.textContent = text;
+      }}
+      g.appendChild(t);
+    }}
+
+    function beamLevelForType(type) {{
+      if (type === "eighth") return 1;
+      if (type === "16th") return 2;
+      if (type === "32nd") return 3;
+      return 0;
+    }}
+
+    // =========================================================================
+    // 3. STATE & RENDERING
+    // =========================================================================
+    let transposeSemi = 0;
+    let octaveShift = 0;
+    let currentOverlay = "jianpu";
+    const barHitRects = new Map(); // bar.idx -> SVGRectElement
+
+    function populateTransposeSelect() {{
+      const sel = document.getElementById("sel-transpose");
+      sel.innerHTML = "";
+      for (let s = -6; s <= 6; s++) {{
+        const st = buildTransposeState(s, octaveShift);
+        const opt = document.createElement("option");
+        opt.value = String(s);
+        const sign = s > 0 ? `+${{s}}` : String(s);
+        opt.textContent = s === 0
+          ? `0 (${{st.keyLabel}} · ${{st.sigText}})`
+          : `${{sign}} → ${{st.keyLabel}} (${{st.sigText}})`;
+        if (s === transposeSemi) opt.selected = true;
+        sel.appendChild(opt);
+      }}
+      const octLbl = document.getElementById("lbl-octave");
+      if (octLbl) octLbl.textContent = octaveShift === 0 ? "0" : (octaveShift > 0 ? `+${{octaveShift}}` : String(octaveShift));
+      const octDown = document.getElementById("btn-oct-down");
+      const octUp = document.getElementById("btn-oct-up");
+      if (octDown) octDown.disabled = octaveShift <= -2;
+      if (octUp) octUp.disabled = octaveShift >= 2;
+      document.getElementById("btn-tr-reset").style.display = (transposeSemi === 0 && octaveShift === 0) ? "none" : "inline-flex";
+      document.getElementById("btn-tr-down").disabled = transposeSemi <= -6;
+      document.getElementById("btn-tr-up").disabled = transposeSemi >= 6;
+    }}
+
+    function computePitchRange(trState) {{
+      let minTp = null;
+      let maxTp = null;
+      SCORE.bars.forEach(b => {{
+        b.notes.forEach(nt => {{
+          if (nt.p) {{
+            const tp = transposePitch(nt.p, trState);
+            if (tp) {{
+              if (!minTp || tp.midi < minTp.midi) minTp = tp;
+              if (!maxTp || tp.midi > maxTp.midi) maxTp = tp;
+            }}
+          }}
+        }});
+      }});
+      if (!minTp || !maxTp) return "";
+      return `${{formatPitchName(minTp)}} – ${{formatPitchName(maxTp)}}`;
+    }}
+
+    function getModeSubtitle(showStaff, showLyrics) {{
+      const parts = [];
+      if (showStaff) parts.push("五線譜");
+      if (currentOverlay === "jianpu") parts.push("簡譜");
+      else if (currentOverlay === "notes") parts.push("音名");
+      parts.push("Chord");
+      if (showLyrics) parts.push("歌詞");
+      const sub = SCORE.subtitle ? `${{SCORE.subtitle}} — ` : "";
+      return `${{sub}}Lead Sheet (${{parts.join(" + ")}})`;
+    }}
+
+    function renderChordSummary(trState) {{
+      const box = document.getElementById("chord-summary");
+      if (!SCORE.chordSummary || SCORE.chordSummary.length === 0) {{
+        box.style.display = "none";
+        return;
+      }}
+      box.style.display = "block";
+      const rowsHtml = SCORE.chordSummary.map(sec => {{
+        const trLine = sec.chords.map(c => transposeChord(c, trState)).join("  –  ");
+        return `<div class="chord-prog-line"><span class="chord-prog-name">${{sec.name}}:</span><span class="chord-prog-val">${{trLine}}</span></div>`;
+      }}).join("");
+      const bpm = document.getElementById("rng-bpm").value;
+      box.innerHTML = `
+        <div class="chord-summary-head">
+          <strong style="color:var(--fg)">和弦進行總覽（${{trState.keyLabel}}）</strong>
+          <span style="color:var(--muted)">${{SCORE.timeSignature.canonical}} · ♩ = ${{bpm}}${{trState.deltaSemi !== 0 ? ` · Transposed ${{trState.deltaSemi > 0 ? "+" : ""}}${{trState.deltaSemi}}` : ""}}</span>
+        </div>
+        <div class="chord-summary-grid">${{rowsHtml}}</div>
+      `;
+    }}
+
+    function renderScore() {{
+      const trState = buildTransposeState(transposeSemi, octaveShift);
+      const baseSig = keySigAlters(trState.fifths);
+      const root = document.getElementById("systems-root");
+      root.innerHTML = "";
+      barHitRects.clear();
+
+      const showStaff = document.getElementById("chk-staff").checked;
+      const showLyrics = document.getElementById("chk-lyrics").checked;
+      const bpm = document.getElementById("rng-bpm").value;
+      const rangeStr = computePitchRange(trState);
+
+      document.getElementById("hdr-subtitle").textContent = getModeSubtitle(showStaff, showLyrics);
+      document.getElementById("hdr-key-badge").textContent =
+        `${{trState.badgeLabel}} (${{trState.sigText}}) · ${{SCORE.timeSignature.canonical}} · ♩ = ${{bpm}}${{rangeStr ? ` · Range: ${{rangeStr}}` : ""}}`;
+      document.getElementById("roadmap-text").innerHTML = `<strong>Form:</strong> ${{SCORE.formSummary}}`;
+      document.getElementById("footer-left").textContent = SCORE.footerNote || `Base Key: ${{prettyKeyName(SCORE.baseKey.tonic, SCORE.baseKey.mode)}}`;
+      document.getElementById("footer-right").textContent =
+        trState.deltaSemi === 0
+          ? `Key of ${{trState.keyLabel}}${{rangeStr ? ` · Vocal Range ${{rangeStr}}` : ""}}`
+          : `Base Key ${{prettyKeyName(SCORE.baseKey.tonic, SCORE.baseKey.mode)}} → Transposed ${{trState.deltaSemi > 0 ? "+" : ""}}${{trState.deltaSemi}} (${{trState.keyLabel}})`;
+
+      renderChordSummary(trState);
+
+      const msczBtn = document.getElementById("btn-mscz");
+      if (msczBtn) {{
+        msczBtn.title = (trState.deltaSemi === 0 && trState.octShift === 0)
+          ? "下載原生 MuseScore 4 檔案 (.mscz)"
+          : "下載原設定調性/八度的 .mscz（若要保留目前移調或八度設定，請按「MuseScore (.musicxml)」）";
+      }}
+
+      SCORE.systemGroups.forEach((group, sysIdx) => {{
+        let hasL1 = false;
+        let hasL2 = false;
+        let hasCue = false;
+        let sysMaxStep = 8;
+
+        group.forEach(barIdx => {{
+          const b = SCORE.bars[barIdx];
+          if (b.cue || b.rit) hasCue = true;
+          b.notes.forEach(nt => {{
+            if (nt.l1) hasL1 = true;
+            if (nt.l2) hasL2 = true;
+            if (showStaff && nt.p) {{
+              const tp = transposePitch(nt.p, trState);
+              if (tp && tp.staffStep > sysMaxStep) sysMaxStep = tp.staffStep;
+            }}
+          }});
+        }});
+
+        // Expand top headroom smoothly when high octave shifts (+8va/+15ma) push notes above staff
+        const extraTop = showStaff ? Math.max(0, (sysMaxStep - 10) * (LINE_GAP / 2) + (sysMaxStep > 10 ? 6 : 0)) : 0;
+        STAFF_TOP = BASE_STAFF_TOP + extraTop;
+        STAFF_BOT = STAFF_TOP + 4 * LINE_GAP;
+
+        let sysMaxNoteY = STAFF_BOT;
+        if (showStaff) {{
+          group.forEach(barIdx => {{
+            SCORE.bars[barIdx].notes.forEach(nt => {{
+              if (nt.p) {{
+                const tp = transposePitch(nt.p, trState);
+                if (tp) {{
+                  const ny = stepToY(tp.staffStep);
+                  if (ny > sysMaxNoteY) sysMaxNoteY = ny;
+                }}
+              }}
+            }});
+          }});
+        }}
+
+        let helperY, lyricY1, lyricY2, cueY, dynamicSysH;
+        const barlineTop = showStaff ? STAFF_TOP : (currentOverlay !== "none" ? 54 : 33);
+        const barlineBot = showStaff ? STAFF_BOT : (currentOverlay !== "none" ? 90 : 56);
+
+        if (showStaff) {{
+          let curY = Math.max(STAFF_BOT + 24, sysMaxNoteY + 19);
+          helperY = curY;
+          if (currentOverlay !== "none") curY += 18;
+          lyricY1 = curY + 2;
+          if (showLyrics && hasL1) curY += 20;
+          lyricY2 = curY + 2;
+          if (showLyrics && hasL2) curY += 20;
+          cueY = curY + 2;
+          if (hasCue) curY += 16;
+          dynamicSysH = Math.max(150, curY + 10);
+        }} else {{
+          let curY = currentOverlay !== "none" ? 78 : 52;
+          helperY = curY;
+          curY += currentOverlay !== "none" ? 26 : 18;
+          lyricY1 = curY + 2;
+          if (showLyrics && hasL1) curY += 21;
+          lyricY2 = curY + 2;
+          if (showLyrics && hasL2) curY += 21;
+          cueY = curY + 2;
+          if (hasCue) curY += 16;
+          dynamicSysH = Math.max(84, curY + 10);
+        }}
+
+        const wrap = document.createElement("div");
+        wrap.className = "system-wrap";
+        const svg = el("svg", {{
+          viewBox: `0 0 ${{VIEW_W}} ${{dynamicSysH}}`,
+          class: "system-svg",
+          role: "img",
+          "aria-label": `System ${{sysIdx + 1}}`
+        }});
+
+        const staffLeft = LEFT_PAD;
+        const staffRight = VIEW_W - RIGHT_PAD;
+        let cursorX = staffLeft;
+
+        if (showStaff) {{
+          for (let i = 0; i < 5; i++) {{
+            const y = STAFF_TOP + i * LINE_GAP;
+            svg.appendChild(el("line", {{
+              x1: staffLeft, y1: y, x2: staffRight, y2: y,
+              stroke: "var(--score-staff)", "stroke-width": 1.0
+            }}));
+          }}
+          svg.appendChild(el("line", {{
+            x1: staffLeft, y1: STAFF_TOP, x2: staffLeft, y2: STAFF_BOT,
+            stroke: "var(--score-ink)", "stroke-width": 1.3
+          }}));
+          drawTrebleClef(svg, staffLeft + 21);
+          cursorX = drawKeySignature(svg, staffLeft + 44, trState.fifths);
+          if (sysIdx === 0) {{
+            cursorX += 8;
+            drawTimeSig(svg, cursorX, SCORE.timeSignature.beats, SCORE.timeSignature.beatType);
+            cursorX += 16;
+          }} else {{
+            cursorX += 6;
+          }}
+        }} else {{
+          cursorX = staffLeft + 34;
+          svg.appendChild(el("line", {{
+            x1: cursorX, y1: barlineTop, x2: cursorX, y2: barlineBot,
+            stroke: "var(--score-ink)", "stroke-width": 1.3
+          }}));
+          if (currentOverlay === "none") {{
+            svg.appendChild(el("line", {{
+              x1: cursorX, y1: barlineBot, x2: staffRight, y2: barlineBot,
+              stroke: "var(--score-staff)", "stroke-width": 0.6, "stroke-opacity": 0.35
+            }}));
+          }}
+        }}
+
+        // Proportional bar widths based on note count & pickup ratio
+        const availW = staffRight - cursorX;
+        const weights = group.map(barIdx => {{
+          const b = SCORE.bars[barIdx];
+          if (b.pickup) return Math.max(0.28, (b.beats / Math.max(1, b.capacity)) * 1.15);
+          return Math.max(0.85, 0.68 + b.notes.length * 0.085);
+        }});
+        const totalW = weights.reduce((a, b) => a + b, 0);
+
+        const barLayouts = [];
+        let bx = cursorX;
+        group.forEach((barIdx, idx) => {{
+          const bw = (weights[idx] / totalW) * availW;
+          barLayouts.push({{ bar: SCORE.bars[barIdx], x0: bx, x1: bx + bw, w: bw }});
+          bx += bw;
+        }});
+
+        // Volta brackets
+        barLayouts.forEach((bl, idx) => {{
+          if (bl.bar.volta) {{
+            const endIdx = Math.min(barLayouts.length - 1, idx + (bl.bar.voltaSpan || 1) - 1);
+            const vx0 = bl.x0 + 2;
+            const vx1 = barLayouts[endIdx].x1 - 3;
+            const vy = 10;
+            const isLastVolta = bl.bar.voltaNum >= 3 || bl.bar.barline === "final";
+            svg.appendChild(el("path", {{
+              d: `M ${{vx0}} ${{vy + 12}} L ${{vx0}} ${{vy}} L ${{vx1}} ${{vy}}` + (isLastVolta ? "" : ` L ${{vx1}} ${{vy + 12}}`),
+              fill: "none", stroke: "var(--score-ink)", "stroke-width": 1.25
+            }}));
+            svg.appendChild(el("text", {{
+              x: vx0 + 5, y: vy + 13, class: "rehearsal-text", "font-size": 12
+            }}, bl.bar.volta));
+          }}
+        }});
+
+        // Render measures
+        barLayouts.forEach((bl, idx) => {{
+          const {{ bar, x0, x1, w }} = bl;
+          const isFirst = idx === 0;
+
+          const hitTop = showStaff ? Math.min(44, STAFF_TOP - 28) : 28;
+          const hit = el("rect", {{
+            x: x0 + 1, y: hitTop, width: Math.max(10, w - 2), height: Math.max(30, dynamicSysH - hitTop - 4),
+            rx: 5, class: "measure-hit"
+          }});
+          hit.addEventListener("click", () => startPlaybackFromBarIdx(bar.idx));
+          svg.appendChild(hit);
+          barHitRects.set(bar.idx, hit);
+
+          if (showLyrics && bar.lyricTags && isFirst) {{
+            if (bar.lyricTags[0]) {{
+              svg.appendChild(el("text", {{ x: staffLeft + 4, y: lyricY1, class: "lyric-prefix", "font-size": 12 }}, bar.lyricTags[0]));
+            }}
+            if (bar.lyricTags[1]) {{
+              svg.appendChild(el("text", {{ x: staffLeft + 4, y: lyricY2, class: "lyric-prefix", "font-size": 12 }}, bar.lyricTags[1]));
+            }}
+          }}
+
+          if (isFirst && bar.id > 0) {{
+            svg.appendChild(el("text", {{
+              x: staffLeft + 2, y: showStaff ? STAFF_TOP - 8 : barlineTop + 16,
+              class: "barnum-text", "font-size": 12
+            }}, String(bar.id)));
+          }}
+
+          if (bar.section) {{
+            const rx = (bar.pickup || !showStaff) ? (showStaff ? staffLeft + 2 : x0 + 2) : x0 + 2;
+            const estW = Array.from(bar.section).reduce((acc, ch) => acc + (ch.charCodeAt(0) > 255 ? 12 : 7.4), 14);
+            svg.appendChild(el("rect", {{
+              x: rx, y: 5, width: estW, height: 19, rx: 4,
+              fill: "none", stroke: "var(--score-ink)", "stroke-width": 1.15
+            }}));
+            svg.appendChild(el("text", {{
+              x: rx + 7, y: 18.5, class: "rehearsal-text", "font-size": 12
+            }}, bar.section));
+          }}
+
+          if (bar.segno) {{
+            const secLen = bar.section ? bar.section.length * 7.6 + 26 : 16;
+            drawSegno(svg, x0 + secLen, 14);
+          }}
+
+          if (bar.dsText) {{
+            svg.appendChild(el("text", {{
+              x: x1 - 8, y: 29, "text-anchor": "end", class: "rehearsal-text",
+              "font-size": 12, "font-style": "italic"
+            }}, bar.dsText));
+          }}
+
+          if (bar.rit) {{
+            svg.appendChild(el("text", {{
+              x: x0 + 10, y: cueY, class: "cue-text", "font-size": 12.5, "font-style": "italic"
+            }}, "rit."));
+          }}
+
+          let innerLeft = x0 + (bar.repeatStart ? 18 : 12);
+          const innerRight = x1 - (bar.repeatEnd || bar.barline === "final" ? 16 : 10);
+          if (bar.repeatStart) drawBarlineY(svg, x0, "repeatStart", barlineTop, barlineBot);
+
+          if (bar.barline === "final") drawBarlineY(svg, x1, "final", barlineTop, barlineBot);
+          else if (bar.repeatEnd) drawBarlineY(svg, x1, "repeatEnd", barlineTop, barlineBot);
+          else if (bar.barline === "double") drawBarlineY(svg, x1, "double", barlineTop, barlineBot);
+          else drawBarlineY(svg, x1, "single", barlineTop, barlineBot);
+
+          const activeAcc = baseSig.slice();
+          const barDur = Math.max(0.25, bar.beats);
+          const usableW = Math.max(24, innerRight - innerLeft);
+
+          // Note X positions proportional to beat offset within bar
+          let beatCursor = 0;
+          const positioned = bar.notes.map((nt) => {{
+            const beatOffset = beatCursor;
+            beatCursor += nt.d;
+            const frac = bar.pickup
+              ? (beatOffset / barDur) * 0.68 + 0.14
+              : (beatOffset / barDur) * 0.89 + 0.04;
+            let nx = innerLeft + frac * usableW;
+            const tp = nt.p ? transposePitch(nt.p, trState) : (nt.slash ? {{ letterIdx: 6, letter: "B", alter: 0, octave: 4, staffStep: 4, midi: 71 }} : null);
+            let showAcc = null;
+            if (tp && !nt.slash) {{
+              if (activeAcc[tp.letterIdx] !== tp.alter) {{
+                showAcc = tp.alter;
+                activeAcc[tp.letterIdx] = tp.alter;
+                if (showStaff && beatOffset > 0) nx += 3.2;
+              }}
+            }}
+            return {{ nt, beatOffset, x: nx, tp, showAcc }};
+          }});
+          bl.positioned = positioned;
+
+          // Chords aligned to beat offset
+          bar.chords.forEach((ch) => {{
+            const frac = bar.pickup
+              ? (ch.b / barDur) * 0.68 + 0.14
+              : (ch.b / barDur) * 0.89 + 0.04;
+            const cx = innerLeft + frac * usableW - 4;
+            drawChordLabel(svg, cx, 49, transposeChord(ch.c, trState));
+          }});
+
+          // Beam grouping (supports 8th & 16th notes cleanly per beat/half-bar)
+          const has16th = positioned.some(it => beamLevelForType(it.nt.type) >= 2);
+          const beatGroupSize = has16th ? 1.0 : (bar.tsBeats === 6 && bar.tsBeatType === 8 ? 1.5 : 2.0);
+          const beamGroups = [];
+          let curGroup = [];
+          let curBucket = -1;
+          positioned.forEach((item, i) => {{
+            const lvl = beamLevelForType(item.nt.type);
+            const bucket = Math.floor((item.beatOffset + 1e-6) / beatGroupSize);
+            const eligible = lvl >= 1 && (showStaff ? Boolean(item.tp) : true);
+            if (eligible) {{
+              if (curGroup.length > 0 && bucket !== curBucket) {{
+                if (curGroup.length >= 2) beamGroups.push(curGroup);
+                curGroup = [];
+              }}
+              curGroup.push(i);
+              curBucket = bucket;
+            }} else {{
+              if (curGroup.length >= 2) beamGroups.push(curGroup);
+              curGroup = [];
+              curBucket = -1;
+            }}
+          }});
+          if (curGroup.length >= 2) beamGroups.push(curGroup);
+
+          const beamedIndexSet = new Set();
+          beamGroups.forEach(grp => grp.forEach(i2 => beamedIndexSet.add(i2)));
+
+          if (showStaff) {{
+            positioned.forEach((item) => {{
+              if (!item.tp) return;
+              item.stemDir = item.nt.slash ? -1 : (item.tp.staffStep >= 4 ? -1 : 1);
+            }});
+            beamGroups.forEach((grp) => {{
+              const avgStep = grp.reduce((s, i) => s + positioned[i].tp.staffStep, 0) / grp.length;
+              const dir = avgStep >= 4 ? -1 : 1;
+              grp.forEach(i => {{ positioned[i].stemDir = dir; }});
+            }});
+
+            positioned.forEach((item, i) => {{
+              const {{ nt, x, tp, showAcc }} = item;
+              if (!tp) {{
+                drawRest(svg, x, nt);
+                return;
+              }}
+              const y = stepToY(tp.staffStep);
+              if (!nt.slash) drawLedgerLines(svg, x, tp.staffStep);
+              if (showAcc !== null) drawAccidental(svg, showAcc, x - 10.8, y);
+              drawNotehead(svg, x, y, nt);
+              if (nt.dots > 0) drawDots(svg, x, tp.staffStep, nt.dots);
+
+              if (nt.type !== "whole" && !beamedIndexSet.has(i)) {{
+                const dir = item.stemDir;
+                const stemX = dir === 1 ? x + 4.9 : x - 4.9;
+                const stemEndY = y - dir * 29;
+                svg.appendChild(el("line", {{
+                  x1: stemX, y1: y, x2: stemX, y2: stemEndY,
+                  stroke: "var(--score-ink)", "stroke-width": 1.3
+                }}));
+                const flags = beamLevelForType(nt.type);
+                if (flags > 0) drawFlag(svg, stemX, stemEndY, dir, flags);
+              }}
+
+              if (currentOverlay !== "none" && !nt.te && !nt.slash) {{
+                const lbl = currentOverlay === "jianpu"
+                  ? jianpuInlineLabel(nt.p, octaveShift)
+                  : (tp.letter + formatAcc(tp.alter));
+                svg.appendChild(el("text", {{
+                  x, y: helperY, "text-anchor": "middle",
+                  class: "helper-text", "font-size": 11.5
+                }}, lbl));
+              }}
+
+              if (showLyrics) {{
+                if (nt.l1 && nt.l1 !== "_") {{
+                  svg.appendChild(el("text", {{
+                    x, y: lyricY1, "text-anchor": "middle",
+                    class: nt.l1 === "—" ? "cue-text" : "lyric-text",
+                    "font-size": nt.l1 === "—" ? 12 : 13.5
+                  }}, nt.l1));
+                }}
+                if (nt.l2 && nt.l2 !== "_") {{
+                  svg.appendChild(el("text", {{
+                    x, y: lyricY2, "text-anchor": "middle",
+                    class: nt.l2 === "—" ? "cue-text" : "lyric-text",
+                    "font-size": nt.l2 === "—" ? 12 : 13.5
+                  }}, nt.l2));
+                }}
+              }}
+            }});
+
+            // Draw primary + secondary (16th) beams
+            beamGroups.forEach((grp) => {{
+              const first = positioned[grp[0]];
+              const last = positioned[grp[grp.length - 1]];
+              const dir = first.stemDir;
+              const stemLen = 28;
+              const yFirst = stepToY(first.tp.staffStep);
+              const yLast = stepToY(last.tp.staffStep);
+
+              const xA = first.x + (dir === 1 ? 4.9 : -4.9);
+              const xB = last.x + (dir === 1 ? 4.9 : -4.9);
+              const rawSlope = (yLast - yFirst) / Math.max(1, xB - xA);
+              const slope = Math.max(-0.20, Math.min(0.20, rawSlope * 0.6));
+
+              let bOffset = 0;
+              if (dir === 1) {{
+                let minAtA = Infinity;
+                grp.forEach(i => {{
+                  const it = positioned[i];
+                  const xi = it.x + 4.9;
+                  const yi = stepToY(it.tp.staffStep);
+                  const req = (yi - stemLen) - slope * (xi - xA);
+                  if (req < minAtA) minAtA = req;
+                }});
+                bOffset = minAtA;
+              }} else {{
+                let maxAtA = -Infinity;
+                grp.forEach(i => {{
+                  const it = positioned[i];
+                  const xi = it.x - 4.9;
+                  const yi = stepToY(it.tp.staffStep);
+                  const req = (yi + stemLen) - slope * (xi - xA);
+                  if (req > maxAtA) maxAtA = req;
+                }});
+                bOffset = maxAtA;
+              }}
+
+              const beamYAt = (xx) => bOffset + slope * (xx - xA);
+              grp.forEach(i => {{
+                const it = positioned[i];
+                const sx = it.x + (dir === 1 ? 4.9 : -4.9);
+                const sy = stepToY(it.tp.staffStep);
+                svg.appendChild(el("line", {{
+                  x1: sx, y1: sy, x2: sx, y2: beamYAt(sx),
+                  stroke: "var(--score-ink)", "stroke-width": 1.3
+                }}));
+              }});
+
+              const thick = dir === 1 ? 3.8 : -3.8;
+              const drawBeamBar = (xa, xb, levelOffset) => {{
+                const dy = dir === 1 ? levelOffset * 6.0 : -levelOffset * 6.0;
+                const y1 = beamYAt(xa) + dy;
+                const y2 = beamYAt(xb) + dy;
+                svg.appendChild(el("polygon", {{
+                  points: `${{xa - 0.5}},${{y1}} ${{xb + 0.5}},${{y2}} ${{xb + 0.5}},${{y2 + thick}} ${{xa - 0.5}},${{y1 + thick}}`,
+                  fill: "var(--score-ink)"
+                }}));
+              }};
+              drawBeamBar(xA, xB, 0);
+
+              // Secondary beams for 16th/32nd sub-runs
+              let runStart = null;
+              for (let k = 0; k < grp.length; k++) {{
+                const lvl = beamLevelForType(positioned[grp[k]].nt.type);
+                if (lvl >= 2 && runStart === null) runStart = k;
+                const isEnd = (lvl < 2 || k === grp.length - 1);
+                if (runStart !== null && isEnd) {{
+                  const runEnd = lvl >= 2 ? k : k - 1;
+                  const sxA = positioned[grp[runStart]].x + (dir === 1 ? 4.9 : -4.9);
+                  const sxB = positioned[grp[runEnd]].x + (dir === 1 ? 4.9 : -4.9);
+                  if (runEnd > runStart) {{
+                    drawBeamBar(sxA, sxB, 1);
+                  }} else {{
+                    // Partial hook for single 16th inside mixed 8th/16th group
+                    const hookLen = runStart === 0 ? 7 : -7;
+                    drawBeamBar(Math.min(sxA, sxA + hookLen), Math.max(sxA, sxA + hookLen), 1);
+                  }}
+                  runStart = null;
+                }}
+              }}
+            }});
+
+            // Draw intra-bar ties
+            for (let i = 0; i < positioned.length - 1; i++) {{
+              const cur = positioned[i];
+              const nxt = positioned[i + 1];
+              if (cur.nt.ts && nxt.nt.te && cur.tp && nxt.tp) {{
+                drawTie(svg, cur.x + 5.5, nxt.x - 5.5, stepToY(cur.tp.staffStep), cur.stemDir || 1);
+              }}
+            }}
+          }} else {{
+            // === STAFF-OFF MODE: CLEAN JIANPU / NOTE-NAME / CHORD+LYRICS ===
+            const beatPx = (0.89 * usableW) / Math.max(1, barDur);
+            positioned.forEach((item, i) => {{
+              const {{ nt, x, tp }} = item;
+              const lvl = beamLevelForType(nt.type);
+
+              if (currentOverlay === "jianpu") {{
+                if (!nt.p) {{
+                  svg.appendChild(el("text", {{
+                    x, y: helperY, "text-anchor": "middle",
+                    class: "jianpu-main", "font-size": 15.5, opacity: 0.55
+                  }}, "0"));
+                  if (nt.d >= 2) {{
+                    for (let k = 1; k < Math.floor(nt.d); k++) {{
+                      svg.appendChild(el("text", {{
+                        x: x + k * beatPx, y: helperY, "text-anchor": "middle",
+                        class: "jianpu-main", "font-size": 15.5, opacity: 0.55
+                      }}, "0"));
+                    }}
+                  }}
+                }} else {{
+                  const jp = jianpuParts(nt.p, octaveShift);
+                  svg.appendChild(el("text", {{
+                    x, y: helperY, "text-anchor": "middle",
+                    class: "jianpu-main", "font-size": 16
+                  }}, jp.deg));
+                  if (jp.acc) {{
+                    svg.appendChild(el("text", {{
+                      x: x - 9, y: helperY - 5, "text-anchor": "middle",
+                      class: "jianpu-main", "font-size": 11.5
+                    }}, jp.acc));
+                  }}
+                  if (jp.octShift >= 1) {{
+                    svg.appendChild(el("circle", {{ cx: x, cy: helperY - 15.5, r: 1.7, fill: "var(--score-ink)" }}));
+                    if (jp.octShift >= 2) {{
+                      svg.appendChild(el("circle", {{ cx: x, cy: helperY - 20.5, r: 1.7, fill: "var(--score-ink)" }}));
+                    }}
+                  }} else if (jp.octShift <= -1) {{
+                    const baseDotY = helperY + (lvl >= 2 ? 12 : lvl === 1 ? 9 : 5.5);
+                    svg.appendChild(el("circle", {{ cx: x, cy: baseDotY, r: 1.7, fill: "var(--score-ink)" }}));
+                    if (jp.octShift <= -2) {{
+                      svg.appendChild(el("circle", {{ cx: x, cy: baseDotY + 4.8, r: 1.7, fill: "var(--score-ink)" }}));
+                    }}
+                  }}
+                  if (nt.dots > 0) {{
+                    svg.appendChild(el("circle", {{ cx: x + 9.2, cy: helperY - 4.5, r: 1.6, fill: "var(--score-ink)" }}));
+                  }}
+                  if (nt.d >= 2) {{
+                    const dashes = Math.floor(nt.d) - 1;
+                    for (let k = 1; k <= dashes; k++) {{
+                      svg.appendChild(el("text", {{
+                        x: x + k * beatPx, y: helperY, "text-anchor": "middle",
+                        class: "jianpu-main", "font-size": 15
+                      }}, "–"));
+                    }}
+                  }}
+                }}
+                if (lvl >= 1 && !beamedIndexSet.has(i)) {{
+                  for (let u = 0; u < Math.min(2, lvl); u++) {{
+                    svg.appendChild(el("line", {{
+                      x1: x - 5.5, y1: helperY + 4.5 + u * 3.2, x2: x + 5.5, y2: helperY + 4.5 + u * 3.2,
+                      stroke: "var(--score-ink)", "stroke-width": 1.35
+                    }}));
+                  }}
+                }}
+              }} else if (currentOverlay === "notes") {{
+                if (!tp || nt.slash) {{
+                  svg.appendChild(el("text", {{
+                    x, y: helperY, "text-anchor": "middle",
+                    class: "note-main", "font-size": 13.5, opacity: 0.45
+                  }}, "·"));
+                }} else {{
+                  const nm = tp.letter + formatAcc(tp.alter);
+                  svg.appendChild(el("text", {{
+                    x, y: helperY, "text-anchor": "middle",
+                    class: "note-main", "font-size": 13
+                  }}, nm));
+                  if (nt.dots > 0) {{
+                    svg.appendChild(el("circle", {{ cx: x + 10, cy: helperY - 4, r: 1.5, fill: "var(--score-ink)" }}));
+                  }}
+                  if (nt.d >= 2) {{
+                    const dashes = Math.floor(nt.d) - 1;
+                    for (let k = 1; k <= dashes; k++) {{
+                      svg.appendChild(el("text", {{
+                        x: x + k * beatPx, y: helperY, "text-anchor": "middle",
+                        class: "note-main", "font-size": 14, opacity: 0.7
+                      }}, "–"));
+                    }}
+                  }}
+                }}
+                if (lvl >= 1 && !beamedIndexSet.has(i)) {{
+                  for (let u = 0; u < Math.min(2, lvl); u++) {{
+                    svg.appendChild(el("line", {{
+                      x1: x - 6, y1: helperY + 4.5 + u * 3.2, x2: x + 6, y2: helperY + 4.5 + u * 3.2,
+                      stroke: "var(--score-ink)", "stroke-width": 1.3
+                    }}));
+                  }}
+                }}
+              }}
+
+              if (showLyrics && tp) {{
+                if (nt.l1 && nt.l1 !== "_") {{
+                  svg.appendChild(el("text", {{
+                    x, y: lyricY1, "text-anchor": "middle",
+                    class: nt.l1 === "—" ? "cue-text" : "lyric-text",
+                    "font-size": nt.l1 === "—" ? 12 : 14
+                  }}, nt.l1));
+                }}
+                if (nt.l2 && nt.l2 !== "_") {{
+                  svg.appendChild(el("text", {{
+                    x, y: lyricY2, "text-anchor": "middle",
+                    class: nt.l2 === "—" ? "cue-text" : "lyric-text",
+                    "font-size": nt.l2 === "—" ? 12 : 14
+                  }}, nt.l2));
+                }}
+              }}
+            }});
+
+            if (currentOverlay !== "none") {{
+              beamGroups.forEach((grp) => {{
+                const xA = positioned[grp[0]].x - 5.5;
+                const xB = positioned[grp[grp.length - 1]].x + 5.5;
+                svg.appendChild(el("line", {{
+                  x1: xA, y1: helperY + 4.5, x2: xB, y2: helperY + 4.5,
+                  stroke: "var(--score-ink)", "stroke-width": 1.4
+                }}));
+                // Double underline for 16th runs
+                let runStart = null;
+                for (let k = 0; k < grp.length; k++) {{
+                  const lvl = beamLevelForType(positioned[grp[k]].nt.type);
+                  if (lvl >= 2 && runStart === null) runStart = k;
+                  const isEnd = (lvl < 2 || k === grp.length - 1);
+                  if (runStart !== null && isEnd) {{
+                    const runEnd = lvl >= 2 ? k : k - 1;
+                    svg.appendChild(el("line", {{
+                      x1: positioned[grp[runStart]].x - 5.5, y1: helperY + 7.7,
+                      x2: positioned[grp[runEnd]].x + 5.5, y2: helperY + 7.7,
+                      stroke: "var(--score-ink)", "stroke-width": 1.35
+                    }}));
+                    runStart = null;
+                  }}
+                }}
+              }});
+            }}
+          }}
+
+          if (bar.cue) {{
+            svg.appendChild(el("text", {{ x: innerLeft, y: cueY, class: "cue-text", "font-size": 12 }}, bar.cue));
+          }}
+        }});
+
+        // Cross-barline & system-wrap ties
+        if (showStaff || currentOverlay !== "none") {{
+          barLayouts.forEach((bl, idx) => {{
+            const items = bl.positioned;
+            if (!items || !items.length) return;
+            const firstItem = items[0];
+            const lastItem = items[items.length - 1];
+
+            if (showStaff) {{
+              if (idx === 0 && firstItem.nt.te && firstItem.tp) {{
+                const y = stepToY(firstItem.tp.staffStep);
+                drawTie(svg, Math.max(bl.x0 + 2, firstItem.x - 18), firstItem.x - 5, y, firstItem.stemDir || 1);
+              }}
+              if (lastItem.nt.ts && lastItem.tp) {{
+                const y = stepToY(lastItem.tp.staffStep);
+                if (idx < barLayouts.length - 1) {{
+                  const nextFirst = barLayouts[idx + 1].positioned[0];
+                  if (nextFirst && nextFirst.tp) {{
+                    drawTie(svg, lastItem.x + 5.5, nextFirst.x - 5.5, y, lastItem.stemDir || 1);
+                  }}
+                }} else {{
+                  drawTie(svg, lastItem.x + 5.5, Math.min(bl.x1 - 2, lastItem.x + 20), y, lastItem.stemDir || 1);
+                }}
+              }}
+            }} else {{
+              const tieY = helperY - 12;
+              if (idx === 0 && firstItem.nt.te && firstItem.tp) {{
+                drawTie(svg, Math.max(bl.x0 + 2, firstItem.x - 16), firstItem.x - 4, tieY, -1);
+              }}
+              if (lastItem.nt.ts && lastItem.tp) {{
+                if (idx < barLayouts.length - 1) {{
+                  const nextFirst = barLayouts[idx + 1].positioned[0];
+                  if (nextFirst && nextFirst.tp) {{
+                    drawTie(svg, lastItem.x + 5, nextFirst.x - 5, tieY, -1);
+                  }}
+                }} else {{
+                  drawTie(svg, lastItem.x + 5, Math.min(bl.x1 - 2, lastItem.x + 16), tieY, -1);
+                }}
+              }}
+            }}
+          }});
+        }}
+
+        wrap.appendChild(svg);
+        root.appendChild(wrap);
+      }});
+    }}
+
+    // =========================================================================
+    // 4. SAMPLE-ACCURATE WEB AUDIO PLAYBACK ENGINE (ZERO PICKUP OVERLAP!)
+    // =========================================================================
+    let audioCtx = null;
+    let sessionGain = null;
+    let isPlaying = false;
+    let seqIndex = 0;
+    let nextBarAudioTime = 0;
+    let lookaheadTimer = null;
+    const uiTimers = new Set();
+    let activeBarIdx = null;
+    let playbackSessionId = 0;
+    const scheduledTimeline = [];
+
+    async function ensureAudioRunning() {{
+      if (!audioCtx) {{
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
+      }}
+      if (audioCtx.state === "suspended") {{
+        await audioCtx.resume();
+      }}
+    }}
+
+    function midiToFreq(m) {{
+      return 440 * Math.pow(2, (m - 69) / 12);
+    }}
+
+    function playPianoNote(midi, startTime, durationSec, volume, destGain) {{
+      if (!audioCtx || !destGain) return;
+      const dur = Math.max(0.05, durationSec);
+      const osc1 = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      osc1.type = "triangle";
+      osc2.type = "sine";
+      const freq = midiToFreq(midi);
+      osc1.frequency.setValueAtTime(freq, startTime);
+      osc2.frequency.setValueAtTime(freq * 2, startTime);
+
+      const osc2Gain = audioCtx.createGain();
+      osc2Gain.gain.setValueAtTime(0.18, startTime);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(Math.min(4800, freq * 5.5), startTime);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(500, freq * 1.8), startTime + Math.max(0.18, dur));
+
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(volume, startTime + 0.014);
+      gain.gain.exponentialRampToValueAtTime(volume * 0.45, startTime + Math.min(0.32, dur * 0.6));
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + dur + 0.09);
+
+      osc1.connect(filter);
+      osc2.connect(osc2Gain);
+      osc2Gain.connect(filter);
+      filter.connect(gain);
+      gain.connect(destGain);
+
+      osc1.start(startTime);
+      osc2.start(startTime);
+      osc1.stop(startTime + dur + 0.12);
+      osc2.stop(startTime + dur + 0.12);
+    }}
+
+    function playClick(startTime, accent, destGain) {{
+      if (!audioCtx || !destGain) return;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(accent ? 1200 : 880, startTime);
+      g.gain.setValueAtTime(0.0001, startTime);
+      g.gain.linearRampToValueAtTime(accent ? 0.12 : 0.07, startTime + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.042);
+      osc.connect(g);
+      g.connect(destGain);
+      osc.start(startTime);
+      osc.stop(startTime + 0.05);
+    }}
+
+    function scrollBarPolitely(rect) {{
+      const chkFollow = document.getElementById("chk-follow");
+      if (chkFollow && !chkFollow.checked) return;
+      if (typeof window.scrollTo !== "function" || typeof rect.getBoundingClientRect !== "function") return;
+      const tb = document.getElementById("sticky-toolbar");
+      const stickyBottom = (tb && typeof tb.getBoundingClientRect === "function")
+        ? Math.max(0, tb.getBoundingClientRect().bottom) + 14
+        : 96;
+      const r = rect.getBoundingClientRect();
+      const viewH = window.innerHeight || 800;
+      if (r.top < stickyBottom || r.bottom > viewH - 28) {{
+        const targetY = (window.scrollY || 0) + r.top - stickyBottom - 16;
+        window.scrollTo({{ top: Math.max(0, targetY), behavior: "smooth" }});
+      }}
+    }}
+
+    function highlightBar(barIdx) {{
+      if (activeBarIdx !== null && barHitRects.has(activeBarIdx)) {{
+        barHitRects.get(activeBarIdx).classList.remove("active-bar");
+      }}
+      activeBarIdx = barIdx;
+      if (barIdx !== null && barHitRects.has(barIdx)) {{
+        const rect = barHitRects.get(barIdx);
+        rect.classList.add("active-bar");
+        scrollBarPolitely(rect);
+      }}
+    }}
+
+    function updatePlayUI() {{
+      document.getElementById("play-icon").innerHTML = isPlaying ? "&#10074;&#10074;" : "&#9654;";
+      document.getElementById("play-label").textContent = isPlaying ? "Pause" : "Play";
+    }}
+
+    function clearPlaybackSession() {{
+      playbackSessionId++;
+      clearTimeout(lookaheadTimer);
+      lookaheadTimer = null;
+      uiTimers.forEach(t => clearTimeout(t));
+      uiTimers.clear();
+      if (sessionGain && audioCtx) {{
+        const oldGain = sessionGain;
+        const t = audioCtx.currentTime;
+        try {{
+          oldGain.gain.cancelScheduledValues(t);
+          oldGain.gain.setValueAtTime(Math.max(0.0001, oldGain.gain.value), t);
+          oldGain.gain.linearRampToValueAtTime(0.0001, t + 0.025);
+          setTimeout(() => {{ try {{ oldGain.disconnect(); }} catch (_) {{}} }}, 60);
+        }} catch (_) {{}}
+      }}
+      sessionGain = null;
+    }}
+
+    function computeTiedDurationSec(bar, noteIndex, seqPos, secPerBeat, bpm) {{
+      let totalSec = bar.notes[noteIndex].d * secPerBeat;
+      let curBar = bar;
+      let curNoteIdx = noteIndex;
+      let curSeqPos = seqPos;
+
+      while (curBar.notes[curNoteIdx].ts) {{
+        if (curNoteIdx + 1 < curBar.notes.length) {{
+          const nxt = curBar.notes[curNoteIdx + 1];
+          if (!nxt.te) break;
+          totalSec += nxt.d * (60 / (curBar.rit ? bpm * 0.8 : bpm));
+          curNoteIdx++;
+        }} else if (curSeqPos + 1 < SCORE.playbackSeq.length) {{
+          curSeqPos++;
+          curBar = SCORE.bars[SCORE.playbackSeq[curSeqPos].idx];
+          curNoteIdx = 0;
+          if (!curBar.notes[0] || !curBar.notes[0].te) break;
+          totalSec += curBar.notes[0].d * (60 / (curBar.rit ? bpm * 0.8 : bpm));
+        }} else {{
+          break;
+        }}
+      }}
+      return totalSec;
+    }}
+
+    function scheduleOneBarAt(seqPos, barStartTime, mySessionId, destGain) {{
+      const step = SCORE.playbackSeq[seqPos];
+      const bar = SCORE.bars[step.idx];
+      const trState = buildTransposeState(transposeSemi, octaveShift);
+      const bpm = parseInt(document.getElementById("rng-bpm").value, 10) || SCORE.tempo;
+      const secPerBeat = 60 / (bar.rit ? bpm * 0.8 : bpm);
+      const barBeats = Math.max(0.25, bar.beats);
+      const barDurSec = barBeats * secPerBeat;
+      const wantMelody = document.getElementById("chk-melody").checked;
+      const wantChords = document.getElementById("chk-chords").checked;
+      const wantClick = document.getElementById("chk-click").checked;
+
+      scheduledTimeline.push({{
+        seqPos,
+        barIdx: bar.idx,
+        barId: bar.id,
+        pickup: bar.pickup,
+        beats: barBeats,
+        startTime: barStartTime,
+        endTime: barStartTime + barDurSec
+      }});
+
+      // Sync UI highlight to exact audio onset
+      const uiDelayMs = Math.max(0, (barStartTime - audioCtx.currentTime) * 1000);
+      const tId = setTimeout(() => {{
+        uiTimers.delete(tId);
+        if (!isPlaying || mySessionId !== playbackSessionId) return;
+        highlightBar(bar.idx);
+        document.getElementById("playback-status").textContent =
+          `${{step.label}} · Bar ${{bar.pickup ? "Pickup" : bar.id}}`;
+      }}, uiDelayMs);
+      uiTimers.add(tId);
+
+      // Metronome
+      if (wantClick) {{
+        const clicks = Math.max(1, Math.round(barBeats));
+        for (let b = 0; b < clicks; b++) {{
+          if (b < barBeats - 1e-6) {{
+            playClick(barStartTime + b * secPerBeat, !bar.pickup && b === 0, destGain);
+          }}
+        }}
+      }}
+
+      // Chords accompaniment
+      if (wantChords && bar.chords.length > 0) {{
+        bar.chords.forEach((ch, idx) => {{
+          const nextBeat = idx < bar.chords.length - 1 ? bar.chords[idx + 1].b : barBeats;
+          const durSec = Math.max(0.1, (nextBeat - ch.b) * secPerBeat);
+          const midis = chordToMidis(ch.c, trState.deltaSemi);
+          midis.forEach((m, mi) => {{
+            playPianoNote(m, barStartTime + ch.b * secPerBeat + mi * 0.016, durSec * 0.94, mi === 0 ? 0.13 : 0.072, destGain);
+          }});
+        }});
+      }}
+
+      // Melody notes (strictly non-overlapping across pickup -> bar 1!)
+      if (wantMelody) {{
+        let bCursor = 0;
+        bar.notes.forEach((nt, nIdx) => {{
+          if (nt.p && !nt.slash && !nt.te) {{
+            const totalDurSec = computeTiedDurationSec(bar, nIdx, seqPos, secPerBeat, bpm);
+            const tp = transposePitch(nt.p, trState);
+            if (tp) {{
+              const clampedMidi = Math.max(24, Math.min(108, tp.midi));
+              playPianoNote(clampedMidi, barStartTime + bCursor * secPerBeat, totalDurSec * 0.93, 0.24, destGain);
+            }}
+          }}
+          bCursor += nt.d;
+        }});
+      }}
+
+      return barStartTime + barDurSec;
+    }}
+
+    function scheduleLoop(mySessionId, destGain) {{
+      if (!isPlaying || mySessionId !== playbackSessionId) return;
+
+      const LOOKAHEAD_SEC = 0.28;
+      while (seqIndex < SCORE.playbackSeq.length && nextBarAudioTime < audioCtx.currentTime + LOOKAHEAD_SEC) {{
+        // Strictly monotonic clock: never rewinds behind previous bar's endTime!
+        const startTime = Math.max(nextBarAudioTime, audioCtx.currentTime + 0.02);
+        nextBarAudioTime = scheduleOneBarAt(seqIndex, startTime, mySessionId, destGain);
+        seqIndex++;
+      }}
+
+      if (seqIndex >= SCORE.playbackSeq.length) {{
+        const remainingMs = Math.max(20, (nextBarAudioTime - audioCtx.currentTime) * 1000 + 80);
+        const endTimer = setTimeout(() => {{
+          uiTimers.delete(endTimer);
+          if (mySessionId === playbackSessionId) stopPlayback();
+        }}, remainingMs);
+        uiTimers.add(endTimer);
+        return;
+      }}
+
+      lookaheadTimer = setTimeout(() => scheduleLoop(mySessionId, destGain), 40);
+    }}
+
+    async function beginPlaybackFromSeq(startSeqIdx) {{
+      clearPlaybackSession();
+      const mySessionId = playbackSessionId;
+      isPlaying = true;
+      seqIndex = Math.max(0, Math.min(startSeqIdx, SCORE.playbackSeq.length - 1));
+      scheduledTimeline.length = 0;
+      updatePlayUI();
+      document.getElementById("playback-status").textContent = "Starting...";
+
+      await ensureAudioRunning();
+      if (!isPlaying || mySessionId !== playbackSessionId) return;
+
+      sessionGain = audioCtx.createGain();
+      sessionGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+      sessionGain.connect(audioCtx.destination);
+      nextBarAudioTime = audioCtx.currentTime + 0.08;
+      scheduleLoop(mySessionId, sessionGain);
+    }}
+
+    function togglePlayback() {{
+      if (isPlaying) {{
+        isPlaying = false;
+        clearPlaybackSession();
+        // Rewind seqIndex to currently highlighted bar so Resume continues smoothly
+        if (activeBarIdx !== null) {{
+          const curSeq = SCORE.playbackSeq.findIndex(s => s.idx === activeBarIdx);
+          if (curSeq >= 0) seqIndex = curSeq;
+        }}
+        updatePlayUI();
+        document.getElementById("playback-status").textContent = "Paused";
+      }} else {{
+        const startAt = seqIndex >= SCORE.playbackSeq.length ? 0 : seqIndex;
+        beginPlaybackFromSeq(startAt);
+      }}
+    }}
+
+    function stopPlayback() {{
+      isPlaying = false;
+      clearPlaybackSession();
+      seqIndex = 0;
+      highlightBar(null);
+      updatePlayUI();
+      document.getElementById("playback-status").textContent = "Ready";
+    }}
+
+    function startPlaybackFromBarIdx(barIdx) {{
+      const found = SCORE.playbackSeq.findIndex(s => s.idx === barIdx);
+      beginPlaybackFromSeq(found >= 0 ? found : 0);
+    }}
+
+    // Expose read-only inspection helper for verification tests
+    window.__any2scoreState = () => ({{
+      transposeSemi,
+      octaveShift,
+      currentKey: buildTransposeState(transposeSemi, octaveShift),
+      isPlaying,
+      scheduledTimeline: scheduledTimeline.slice()
+    }});
+
+    // =========================================================================
+    // 5. LIVE TRANSPOSED MUSICXML 4.0 EXPORTER (FOR MUSESCORE 4) + EMBEDDED MSCZ
+    // =========================================================================
+    function xmlEsc(s) {{
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }}
+
+    function chordToHarmonyXML(chordStr, trState, offsetDivs) {{
+      const trStr = transposeChord(chordStr, trState);
+      if (trStr === "N.C.") {{
+        return `<direction placement="above"><direction-type><words font-weight="bold">N.C.</words></direction-type>${{offsetDivs > 0 ? `<offset>${{offsetDivs}}</offset>` : ""}}</direction>`;
+      }}
+      const parts = trStr.split("/");
+      const m = /^([A-G])([♯♭]?)(.*)$/.exec(parts[0]);
+      if (!m) return "";
+      const alter = m[2] === "♯" ? 1 : m[2] === "♭" ? -1 : 0;
+      const qual = m[3].replace(/♭/g, "b").replace(/♯/g, "#");
+      const kindMap = {{
+        "": "major", "m": "minor", "7": "dominant", "maj7": "major-seventh",
+        "m7": "minor-seventh", "dim": "diminished", "dim7": "diminished-seventh",
+        "m7b5": "half-diminished", "aug": "augmented", "sus4": "suspended-fourth",
+        "sus2": "suspended-second", "6": "major-sixth", "m6": "minor-sixth",
+        "9": "dominant-ninth", "maj9": "major-ninth", "m9": "minor-ninth",
+        "7sus4": "dominant", "add9": "major", "m(add9)": "minor"
+      }};
+      const kind = kindMap[qual] || "major";
+      let bassXML = "";
+      if (parts.length > 1) {{
+        const bm = /^([A-G])([♯♭]?)$/.exec(parts[1]);
+        if (bm) {{
+          const bAlt = bm[2] === "♯" ? 1 : bm[2] === "♭" ? -1 : 0;
+          bassXML = `<bass><bass-step>${{bm[1]}}</bass-step>${{bAlt ? `<bass-alter>${{bAlt}}</bass-alter>` : ""}}</bass>`;
+        }}
+      }}
+      const offXML = offsetDivs > 0 ? `<offset>${{offsetDivs}}</offset>` : "";
+      return `<harmony placement="above"><root><root-step>${{m[1]}}</root-step>${{alter ? `<root-alter>${{alter}}</root-alter>` : ""}}</root><kind text="${{xmlEsc(qual)}}">${{kind}}</kind>${{bassXML}}${{offXML}}</harmony>`;
+    }}
+
+    function buildMusicXML() {{
+      const trState = buildTransposeState(transposeSemi, octaveShift);
+      const bpm = parseInt(document.getElementById("rng-bpm").value, 10) || SCORE.tempo;
+      const divisions = 24;
+
+      // Track volta closing measures
+      const endingCloseAt = new Map();
+      SCORE.bars.forEach((b, i) => {{
+        if (b.voltaNum != null) {{
+          const closeIdx = Math.min(SCORE.bars.length - 1, i + (b.voltaSpan || 1) - 1);
+          endingCloseAt.set(closeIdx, b.voltaNum);
+        }}
+      }});
+
+      let measuresXML = "";
+      SCORE.bars.forEach((bar, bIdx) => {{
+        measuresXML += `    <measure number="${{bar.id}}"${{bar.pickup ? ' implicit="yes"' : ""}}>\\n`;
+        if (bar.repeatStart || bar.voltaNum != null) {{
+          measuresXML += `      <barline location="left">`;
+          if (bar.repeatStart) measuresXML += `<bar-style>heavy-light</bar-style><repeat direction="forward"/>`;
+          if (bar.voltaNum != null) measuresXML += `<ending number="${{bar.voltaNum}}" type="start"/>`;
+          measuresXML += `</barline>\\n`;
+        }}
+        if (bIdx === 0) {{
+          measuresXML += `      <attributes><divisions>${{divisions}}</divisions><key><fifths>${{trState.fifths}}</fifths><mode>${{trState.mode}}</mode></key><time><beats>${{SCORE.timeSignature.beats}}</beats><beat-type>${{SCORE.timeSignature.beatType}}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>\\n`;
+          measuresXML += `      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${{bpm}}</per-minute></metronome></direction-type><sound tempo="${{bpm}}"/></direction>\\n`;
+        }}
+        if (bar.section) {{
+          measuresXML += `      <direction placement="above"><direction-type><rehearsal enclosure="rectangle">${{xmlEsc(bar.section)}}</rehearsal></direction-type></direction>\\n`;
+        }}
+        if (bar.segno) {{
+          measuresXML += `      <direction placement="above"><direction-type><segno/></direction-type></direction>\\n`;
+        }}
+
+        const sortedChords = bar.chords.slice().sort((a, b) => a.b - b.b);
+        let chIdx = 0;
+        let bCur = 0;
+        bar.notes.forEach((nt) => {{
+          const noteEnd = bCur + nt.d;
+          while (chIdx < sortedChords.length && sortedChords[chIdx].b < noteEnd - 1e-6) {{
+            const offDivs = Math.max(0, Math.round((sortedChords[chIdx].b - bCur) * divisions));
+            measuresXML += `      ${{chordToHarmonyXML(sortedChords[chIdx].c, trState, offDivs)}}\\n`;
+            chIdx++;
+          }}
+          const divDur = Math.max(1, Math.round(nt.d * divisions));
+          const dotXML = "<dot/>".repeat(nt.dots || 0);
+          const tripXML = nt.trip ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : "";
+
+          if (!nt.p && !nt.slash) {{
+            measuresXML += `      <note><rest/><duration>${{divDur}}</duration><voice>1</voice><type>${{nt.type}}</type>${{dotXML}}${{tripXML}}</note>\\n`;
+          }} else {{
+            const tp = nt.slash ? {{ letter: "B", alter: 0, octave: 4 }} : transposePitch(nt.p, trState);
+            const ties = `${{nt.te ? '<tie type="stop"/>' : ""}}${{nt.ts ? '<tie type="start"/>' : ""}}`;
+            const nots = (nt.te || nt.ts)
+              ? `<notations>${{nt.te ? '<tied type="stop"/>' : ""}}${{nt.ts ? '<tied type="start"/>' : ""}}</notations>`
+              : "";
+            const slashXML = nt.slash ? "<stem>down</stem><notehead>slash</notehead>" : "";
+            let lyricsXML = "";
+            if (nt.l1 && nt.l1 !== "—" && nt.l1 !== "_") {{
+              lyricsXML += `<lyric number="1"><syllabic>single</syllabic><text>${{xmlEsc(nt.l1)}}</text></lyric>`;
+            }}
+            if (nt.l2 && nt.l2 !== "—" && nt.l2 !== "_") {{
+              lyricsXML += `<lyric number="2"><syllabic>single</syllabic><text>${{xmlEsc(nt.l2)}}</text></lyric>`;
+            }}
+            measuresXML += `      <note><pitch><step>${{tp.letter}}</step>${{tp.alter ? `<alter>${{tp.alter}}</alter>` : ""}}<octave>${{tp.octave}}</octave></pitch><duration>${{divDur}}</duration>${{ties}}<voice>1</voice><type>${{nt.type}}</type>${{dotXML}}${{tripXML}}${{slashXML}}${{nots}}${{lyricsXML}}</note>\\n`;
+          }}
+          bCur = noteEnd;
+        }});
+
+        const closeVolta = endingCloseAt.get(bIdx);
+        if (bar.repeatEnd || closeVolta != null || bar.barline === "final" || bar.barline === "double") {{
+          measuresXML += `      <barline location="right">`;
+          if (bar.repeatEnd) {{
+            measuresXML += `<bar-style>light-heavy</bar-style>`;
+            if (closeVolta != null) measuresXML += `<ending number="${{closeVolta}}" type="stop"/>`;
+            measuresXML += `<repeat direction="backward"/>`;
+          }} else {{
+            if (bar.barline === "final") measuresXML += `<bar-style>light-heavy</bar-style>`;
+            else if (bar.barline === "double") measuresXML += `<bar-style>light-light</bar-style>`;
+            if (closeVolta != null) measuresXML += `<ending number="${{closeVolta}}" type="${{bIdx === SCORE.bars.length - 1 ? "discontinue" : "stop"}}"/>`;
+          }}
+          measuresXML += `</barline>\\n`;
+        }}
+        measuresXML += `    </measure>\\n`;
+      }});
+
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>${{xmlEsc(SCORE.title)}} (${{xmlEsc(trState.keyLabel)}})</work-title></work>
+  <identification>
+    ${{SCORE.composer ? `<creator type="composer">${{xmlEsc(SCORE.composer)}}</creator>` : ""}}
+    ${{SCORE.lyricist ? `<creator type="lyricist">${{xmlEsc(SCORE.lyricist)}}</creator>` : ""}}
+    <encoding><software>any2score interactive viewer</software></encoding>
+  </identification>
+  <defaults>
+    <lyric-font font-family="PingFang TC, Noto Sans CJK TC, Edwin, sans-serif" font-size="11"/>
+  </defaults>
+  <part-list>
+    <score-part id="P1"><part-name>Melody (${{xmlEsc(trState.shortKey)}})</part-name></score-part>
+  </part-list>
+  <part id="P1">
+${{measuresXML}}  </part>
+</score-partwise>`;
+    }}
+
+    function triggerDownload(blob, filename) {{
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }}
+
+    function downloadMusicXML() {{
+      const trState = buildTransposeState(transposeSemi, octaveShift);
+      const xml = buildMusicXML();
+      const blob = new Blob([xml], {{ type: "application/vnd.recordare.musicxml+xml;charset=utf-8" }});
+      const keySlug = trState.tonic.replace("#", "sharp").replace("b", "flat");
+      const octSlug = octaveShift === 0 ? "" : (octaveShift > 0 ? `_oct+${{octaveShift}}` : `_oct${{octaveShift}}`);
+      triggerDownload(blob, `${{SCORE.fileSlug}}_${{keySlug}}${{octSlug}}.musicxml`);
+    }}
+
+    function downloadEmbeddedMscz() {{
+      if (!SCORE.embeddedMsczB64) return;
+      if (transposeSemi !== 0 || octaveShift !== 0) {{
+        const ok = confirm(
+          "內嵌的 .mscz 檔為原設定調性與八度（" + prettyKeyName(SCORE.baseKey.tonic, SCORE.baseKey.mode) + "）。\\n" +
+          "若要保留目前的移調／八度設定（" + buildTransposeState(transposeSemi, octaveShift).badgeLabel + "），建議按「MuseScore (.musicxml)」再以 MuseScore 開啟。\\n\\n仍要下載原調 .mscz 嗎？"
+        );
+        if (!ok) return;
+      }}
+      const bin = atob(SCORE.embeddedMsczB64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const blob = new Blob([u8], {{ type: "application/octet-stream" }});
+      triggerDownload(blob, `${{SCORE.fileSlug}}_${{SCORE.baseKey.tonic}}.mscz`);
+    }}
+
+    // =========================================================================
+    // 6. ZERO-DEPENDENCY CLIENT-SIDE MULTI-PAGE A4 PDF GENERATOR (PDF 1.4)
+    // =========================================================================
+    function buildPdfFromJpegPages(pages) {{
+      const ptW = 595.28;
+      const ptH = 841.89;
+      const enc = new TextEncoder();
+      const chunks = [];
+      let byteLen = 0;
+      const pushBytes = (u8) => {{ chunks.push(u8); byteLen += u8.length; }};
+      const pushStr = (s) => pushBytes(enc.encode(s));
+
+      pushBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+      const totalObjs = 2 + pages.length * 3;
+      const offsets = new Array(totalObjs + 1).fill(0);
+
+      offsets[1] = byteLen;
+      pushStr("1 0 obj\\n<< /Type /Catalog /Pages 2 0 R >>\\nendobj\\n");
+
+      offsets[2] = byteLen;
+      const kids = pages.map((_, idx) => `${{3 + idx * 3}} 0 R`).join(" ");
+      pushStr(`2 0 obj\\n<< /Type /Pages /Kids [${{kids}}] /Count ${{pages.length}} >>\\nendobj\\n`);
+
+      pages.forEach((pg, idx) => {{
+        const pageObj = 3 + idx * 3;
+        const imgObj  = 4 + idx * 3;
+        const cntObj  = 5 + idx * 3;
+
+        offsets[pageObj] = byteLen;
+        pushStr(
+          `${{pageObj}} 0 obj\\n` +
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${{ptW.toFixed(2)}} ${{ptH.toFixed(2)}}] ` +
+          `/Resources << /XObject << /Im0 ${{imgObj}} 0 R >> >> /Contents ${{cntObj}} 0 R >>\\nendobj\\n`
+        );
+
+        offsets[imgObj] = byteLen;
+        pushStr(
+          `${{imgObj}} 0 obj\\n` +
+          `<< /Type /XObject /Subtype /Image /Width ${{pg.w}} /Height ${{pg.h}} ` +
+          `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${{pg.bytes.length}} >>\\nstream\\n`
+        );
+        pushBytes(pg.bytes);
+        pushStr("\\nendstream\\nendobj\\n");
+
+        const content = `q ${{ptW.toFixed(2)}} 0 0 ${{ptH.toFixed(2)}} 0 0 cm /Im0 Do Q\\n`;
+        const contentBytes = enc.encode(content);
+        offsets[cntObj] = byteLen;
+        pushStr(`${{cntObj}} 0 obj\\n<< /Length ${{contentBytes.length}} >>\\nstream\\n`);
+        pushBytes(contentBytes);
+        pushStr("endstream\\nendobj\\n");
+      }});
+
+      const xrefOffset = byteLen;
+      pushStr(`xref\\n0 ${{totalObjs + 1}}\\n0000000000 65535 f \\n`);
+      for (let i = 1; i <= totalObjs; i++) {{
+        pushStr(String(offsets[i]).padStart(10, "0") + " 00000 n \\n");
+      }}
+      pushStr(`trailer\\n<< /Size ${{totalObjs + 1}} /Root 1 0 R >>\\nstartxref\\n${{xrefOffset}}\\n%%EOF\\n`);
+
+      const out = new Uint8Array(byteLen);
+      let pos = 0;
+      for (const c of chunks) {{ out.set(c, pos); pos += c.length; }}
+      return out;
+    }}
+
+    function svgToStandaloneDataUrl(svgNode) {{
+      const vb = (svgNode.getAttribute("viewBox") || "0 0 940 160").split(" ").map(Number);
+      const w = vb[2] || 940;
+      const h = vb[3] || 160;
+      const clone = svgNode.cloneNode(true);
+      clone.setAttribute("xmlns", SVG_NS);
+      clone.setAttribute("width", String(w));
+      clone.setAttribute("height", String(h));
+
+      const styleEl = document.createElementNS(SVG_NS, "style");
+      styleEl.textContent = [
+        `.chord-text {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-weight: 700; fill: #1d4ed8; }}`,
+        `.rehearsal-text {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-weight: 700; fill: #0f172a; }}`,
+        `.helper-text {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #475569; }}`,
+        `.cue-text {{ font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, sans-serif; fill: #475569; }}`,
+        `.lyric-text {{ font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, sans-serif; font-weight: 500; fill: #0f172a; }}`,
+        `.lyric-prefix {{ font-family: -apple-system, Helvetica, Arial, sans-serif; font-weight: 700; fill: #1d4ed8; }}`,
+        `.jianpu-main {{ font-family: -apple-system, Helvetica, Arial, sans-serif; font-weight: 700; fill: #0f172a; }}`,
+        `.note-main {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; fill: #0f172a; }}`,
+        `.barnum-text {{ font-family: -apple-system, Helvetica, Arial, sans-serif; fill: #475569; }}`,
+        `.measure-hit {{ fill: transparent; }}`
+      ].join("\\n");
+      clone.insertBefore(styleEl, clone.firstChild);
+
+      let xml = new XMLSerializer().serializeToString(clone)
+        .replace(/var\\(--score-ink\\)/g, "#0f172a")
+        .replace(/var\\(--score-staff\\)/g, "#475569")
+        .replace(/var\\(--score-chord\\)/g, "#1d4ed8")
+        .replace(/var\\(--score-muted\\)/g, "#475569")
+        .replace(/var\\(--score-highlight\\)/g, "transparent");
+
+      const bytes = new TextEncoder().encode(xml);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return {{ url: "data:image/svg+xml;base64," + btoa(bin), w, h }};
+    }}
+
+    function loadImage(src) {{
+      return new Promise((resolve, reject) => {{
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      }});
+    }}
+
+    function dataUrlToU8(dataUrl) {{
+      const bin = atob(dataUrl.split(",")[1]);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }}
+
+    async function downloadDirectPDF() {{
+      const btn = document.getElementById("btn-pdf");
+      const lbl = document.getElementById("pdf-label");
+      const origText = lbl.textContent;
+      btn.disabled = true;
+      lbl.textContent = "生成 PDF...";
+
+      try {{
+        const trState = buildTransposeState(transposeSemi, octaveShift);
+        const showStaff = document.getElementById("chk-staff").checked;
+        const showLyrics = document.getElementById("chk-lyrics").checked;
+        const bpm = document.getElementById("rng-bpm").value;
+
+        const CW = 1240;
+        const CH = 1754;
+        const MARGIN_X = 64;
+        const MARGIN_TOP = 64;
+        const MARGIN_BOT = 72;
+        const CONTENT_W = CW - MARGIN_X * 2;
+
+        const svgNodes = Array.from(document.querySelectorAll("#systems-root svg"));
+        const renderedSystems = [];
+        for (const node of svgNodes) {{
+          const {{ url, w, h }} = svgToStandaloneDataUrl(node);
+          const img = await loadImage(url);
+          renderedSystems.push({{ img, drawW: CONTENT_W, drawH: (h / w) * CONTENT_W }});
+        }}
+
+        const pagePlans = [];
+        let curPage = [];
+        let cursorY = MARGIN_TOP + 174;
+        const sysGap = showStaff ? 6 : 10;
+
+        renderedSystems.forEach((sys, idx) => {{
+          const reserveBottom = idx === renderedSystems.length - 1 ? 46 : 0;
+          if (curPage.length > 0 && cursorY + sys.drawH + reserveBottom > CH - MARGIN_BOT) {{
+            pagePlans.push(curPage);
+            curPage = [];
+            cursorY = MARGIN_TOP + 48;
+          }}
+          curPage.push({{ sys, y: cursorY }});
+          cursorY += sys.drawH + sysGap;
+        }});
+        if (curPage.length > 0) pagePlans.push(curPage);
+
+        const totalPages = pagePlans.length;
+        const jpegPages = [];
+        const fontSans = `"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif`;
+
+        for (let pIdx = 0; pIdx < totalPages; pIdx++) {{
+          const canvas = document.createElement("canvas");
+          canvas.width = CW;
+          canvas.height = CH;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, CW, CH);
+
+          if (pIdx === 0) {{
+            ctx.fillStyle = "#0f172a";
+            ctx.textAlign = "center";
+            ctx.font = `700 42px ${{fontSans}}`;
+            ctx.fillText(SCORE.title, CW / 2, MARGIN_TOP + 40);
+
+            ctx.fillStyle = "#475569";
+            ctx.font = `400 18px ${{fontSans}}`;
+            ctx.fillText(getModeSubtitle(showStaff, showLyrics), CW / 2, MARGIN_TOP + 72);
+
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#1d4ed8";
+            ctx.font = `700 17px ${{fontSans}}`;
+            ctx.fillText(`${{trState.badgeLabel}} · ${{SCORE.timeSignature.canonical}} · ♩ = ${{bpm}}`, MARGIN_X, MARGIN_TOP + 114);
+
+            ctx.textAlign = "right";
+            ctx.fillStyle = "#475569";
+            ctx.font = `400 16px ${{fontSans}}`;
+            const rightCredits = [SCORE.composer ? `曲：${{SCORE.composer}}` : "", SCORE.lyricist ? `詞：${{SCORE.lyricist}}` : ""].filter(Boolean).join(" · ");
+            ctx.fillText(rightCredits, CW - MARGIN_X, MARGIN_TOP + 114);
+
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(MARGIN_X, MARGIN_TOP + 128);
+            ctx.lineTo(CW - MARGIN_X, MARGIN_TOP + 128);
+            ctx.stroke();
+
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#334155";
+            ctx.font = `500 14px ${{fontSans}}`;
+            ctx.fillText(`Form: ${{SCORE.formSummary}}`, MARGIN_X, MARGIN_TOP + 152);
+          }} else {{
+            ctx.fillStyle = "#475569";
+            ctx.font = `600 16px ${{fontSans}}`;
+            ctx.textAlign = "left";
+            ctx.fillText(`${{SCORE.title}} — ${{trState.keyLabel}}`, MARGIN_X, MARGIN_TOP + 18);
+            ctx.textAlign = "right";
+            ctx.fillText(`Page ${{pIdx + 1}} / ${{totalPages}}`, CW - MARGIN_X, MARGIN_TOP + 18);
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(MARGIN_X, MARGIN_TOP + 28);
+            ctx.lineTo(CW - MARGIN_X, MARGIN_TOP + 28);
+            ctx.stroke();
+          }}
+
+          for (const item of pagePlans[pIdx]) {{
+            ctx.drawImage(item.sys.img, MARGIN_X, item.y, item.sys.drawW, item.sys.drawH);
+          }}
+
+          ctx.fillStyle = "#64748b";
+          ctx.font = `400 14px ${{fontSans}}`;
+          if (pIdx === totalPages - 1 && SCORE.footerNote) {{
+            ctx.textAlign = "left";
+            ctx.fillText(SCORE.footerNote, MARGIN_X, CH - 34);
+          }}
+          ctx.textAlign = "right";
+          ctx.fillText(`${{pIdx + 1}} / ${{totalPages}}`, CW - MARGIN_X, CH - 34);
+
+          jpegPages.push({{ bytes: dataUrlToU8(canvas.toDataURL("image/jpeg", 0.92)), w: CW, h: CH }});
+        }}
+
+        const pdfBytes = buildPdfFromJpegPages(jpegPages);
+        const modeTag = showStaff ? "Staff" : (currentOverlay === "jianpu" ? "Jianpu" : currentOverlay === "notes" ? "Notes" : "Chords");
+        const keySlug = trState.tonic.replace("#", "sharp").replace("b", "flat");
+        triggerDownload(new Blob([pdfBytes], {{ type: "application/pdf" }}), `${{SCORE.fileSlug}}_${{keySlug}}_${{modeTag}}.pdf`);
+      }} catch (err) {{
+        console.error("PDF generation failed:", err);
+        alert("PDF 生成失敗，請改用 Print 按鈕另存 PDF。\\n" + err.message);
+      }} finally {{
+        btn.disabled = false;
+        lbl.textContent = origText;
+      }}
+    }}
+
+    // =========================================================================
+    // 7. EVENT WIRING
+    // =========================================================================
+    function setTranspose(val) {{
+      transposeSemi = Math.max(-6, Math.min(6, val));
+      populateTransposeSelect();
+      renderScore();
+    }}
+
+    function setOctave(val) {{
+      octaveShift = Math.max(-2, Math.min(2, val));
+      populateTransposeSelect();
+      renderScore();
+    }}
+
+    document.getElementById("sel-transpose").addEventListener("change", (e) => {{
+      setTranspose(parseInt(e.target.value, 10) || 0);
+    }});
+    document.getElementById("btn-tr-down").addEventListener("click", () => setTranspose(transposeSemi - 1));
+    document.getElementById("btn-tr-up").addEventListener("click", () => setTranspose(transposeSemi + 1));
+    document.getElementById("btn-oct-down").addEventListener("click", () => setOctave(octaveShift - 1));
+    document.getElementById("btn-oct-up").addEventListener("click", () => setOctave(octaveShift + 1));
+    document.getElementById("btn-tr-reset").addEventListener("click", () => {{
+      transposeSemi = 0;
+      octaveShift = 0;
+      populateTransposeSelect();
+      renderScore();
+    }});
+
+    // Keyboard shortcuts: Space = Play/Pause, Esc = Stop (always accessible without scrolling!)
+    if (typeof window.addEventListener === "function") {{
+      window.addEventListener("keydown", (e) => {{
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.code === "Space") {{
+          e.preventDefault();
+          togglePlayback();
+        }} else if (e.code === "Escape" && isPlaying) {{
+          e.preventDefault();
+          stopPlayback();
+        }}
+      }});
+    }}
+
+    document.getElementById("rng-bpm").addEventListener("input", (e) => {{
+      document.getElementById("lbl-bpm").textContent = `${{e.target.value}} BPM`;
+      renderScore();
+    }});
+
+    document.querySelectorAll(".seg-btn").forEach((btn) => {{
+      btn.addEventListener("click", () => {{
+        currentOverlay = btn.getAttribute("data-overlay");
+        document.querySelectorAll(".seg-btn").forEach(b => {{
+          b.classList.toggle("active", b.getAttribute("data-overlay") === currentOverlay);
+        }});
+        renderScore();
+      }});
+    }});
+
+    document.getElementById("btn-play").addEventListener("click", togglePlayback);
+    document.getElementById("btn-stop").addEventListener("click", stopPlayback);
+    document.getElementById("btn-pdf").addEventListener("click", downloadDirectPDF);
+    document.getElementById("btn-print").addEventListener("click", () => window.print());
+    document.getElementById("btn-xml").addEventListener("click", downloadMusicXML);
+    const msczEl = document.getElementById("btn-mscz");
+    if (msczEl) msczEl.addEventListener("click", downloadEmbeddedMscz);
+    document.getElementById("chk-staff").addEventListener("change", renderScore);
+    document.getElementById("chk-lyrics").addEventListener("change", renderScore);
+
+    populateTransposeSelect();
+    renderScore();
+  }})();
+  </script>
+</body>
+</html>
+"""
+
+
+def write_interactive_html(
+    score: ScoreSpec,
+    output_path: Path,
+    mscz_path: Path | None = None,
+    strict: bool = True,
+) -> Path:
+    """Compile a ScoreSpec into a standalone interactive HTML file (optionally embedding .mscz)."""
+    mscz_bytes = mscz_path.read_bytes() if (mscz_path and mscz_path.exists()) else None
+    html_str = render_interactive_html(score=score, mscz_bytes=mscz_bytes, strict=strict)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(html_str, encoding="utf-8")
+    return output_path
