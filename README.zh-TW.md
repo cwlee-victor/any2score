@@ -2,7 +2,7 @@
 
 **將 MusicXML、MIDI、簡譜、網頁和弦譜與音頻，轉換為零 CDN、離線可用的現場互動 HTML5 樂譜與 MuseScore 4 檔案。**
 
-[English README](README.md) · [八模型 × 20 首完整評測報告 (BENCHMARK.md)](BENCHMARK.md) · [無版權示範歌本 (`docs/`)](docs/index.html)
+[English README](README.md) · [九模型 × 20 首完整評測報告 (BENCHMARK.md)](BENCHMARK.md) · [無版權示範歌本 (`docs/`)](docs/index.html)
 
 ---
 
