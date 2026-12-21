@@ -1,0 +1,341 @@
+{
+  "title": "Minuet in G Major (BWV Anh. 114)",
+  "subtitle": "Notebook for Anna Magdalena Bach (1725) · Public Domain Demo",
+  "composer": "Christian Petzold (attr. J.S. Bach)",
+  "arranger": "any2score",
+  "key": "G",
+  "time_signature": "3/4",
+  "tempo": 116,
+  "melody_mode": "melody",
+  "form_summary": "||: A (m.1–16) :||: B (m.17–32) :||",
+  "footer_note": "Public Domain Demo · Try A–B Loop, Tempo Slider, Bass Clef & MuseScore MusicXML Export",
+  "measures": [
+    {
+      "number": 1,
+      "section": "Part A",
+      "repeat_start": true,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "C5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 2,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1 },
+        { "pitch": "G4", "duration": 1 },
+        { "pitch": "G4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 3,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "E5", "duration": 1 },
+        { "pitch": "C5", "duration": 0.5 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "E5", "duration": 0.5 },
+        { "pitch": "F#5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 4,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G5", "duration": 1 },
+        { "pitch": "G4", "duration": 1 },
+        { "pitch": "G4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 5,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "C5", "duration": 1 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "C5", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 6,
+      "chords": [{ "beat": 1, "symbol": "G/B" }],
+      "notes": [
+        { "pitch": "B4", "duration": 1 },
+        { "pitch": "C5", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 7,
+      "chords": [{ "beat": 1, "symbol": "D/F#" }],
+      "notes": [
+        { "pitch": "F#4", "duration": 1 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 8,
+      "chords": [{ "beat": 1, "symbol": "D" }],
+      "notes": [
+        { "pitch": "A4", "duration": 3 }
+      ]
+    },
+    {
+      "number": 9,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "C5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 10,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1 },
+        { "pitch": "G4", "duration": 1 },
+        { "pitch": "G4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 11,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "E5", "duration": 1 },
+        { "pitch": "C5", "duration": 0.5 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "E5", "duration": 0.5 },
+        { "pitch": "F#5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 12,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G5", "duration": 1 },
+        { "pitch": "G4", "duration": 1 },
+        { "pitch": "G4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 13,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "C5", "duration": 1 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "C5", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 14,
+      "chords": [{ "beat": 1, "symbol": "G/B" }],
+      "notes": [
+        { "pitch": "B4", "duration": 1 },
+        { "pitch": "C5", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 15,
+      "chords": [{ "beat": 1, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "A4", "duration": 1 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "F#4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 16,
+      "repeat_end": true,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 3 }
+      ]
+    },
+    {
+      "number": 17,
+      "section": "Part B",
+      "system_break": true,
+      "repeat_start": true,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "B5", "duration": 1 },
+        { "pitch": "G5", "duration": 0.5 },
+        { "pitch": "A5", "duration": 0.5 },
+        { "pitch": "B5", "duration": 0.5 },
+        { "pitch": "G5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 18,
+      "chords": [{ "beat": 1, "symbol": "D/F#" }],
+      "notes": [
+        { "pitch": "A5", "duration": 1 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "E5", "duration": 0.5 },
+        { "pitch": "F#5", "duration": 0.5 },
+        { "pitch": "D5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 19,
+      "chords": [{ "beat": 1, "symbol": "Em" }],
+      "notes": [
+        { "pitch": "G5", "duration": 1 },
+        { "pitch": "E5", "duration": 0.5 },
+        { "pitch": "F#5", "duration": 0.5 },
+        { "pitch": "G5", "duration": 0.5 },
+        { "pitch": "D5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 20,
+      "chords": [{ "beat": 1, "symbol": "A7" }],
+      "notes": [
+        { "pitch": "C#5", "duration": 1 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "C#5", "duration": 0.5 },
+        { "pitch": "A4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 21,
+      "chords": [{ "beat": 1, "symbol": "A7" }],
+      "notes": [
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "C#5", "duration": 0.5 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "E5", "duration": 0.5 },
+        { "pitch": "F#5", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 22,
+      "chords": [{ "beat": 1, "symbol": "D" }],
+      "notes": [
+        { "pitch": "G5", "duration": 1 },
+        { "pitch": "F#5", "duration": 1 },
+        { "pitch": "E5", "duration": 1 }
+      ]
+    },
+    {
+      "number": 23,
+      "chords": [{ "beat": 1, "symbol": "A7" }],
+      "notes": [
+        { "pitch": "F#5", "duration": 1 },
+        { "pitch": "A4", "duration": 1 },
+        { "pitch": "C#5", "duration": 1 }
+      ]
+    },
+    {
+      "number": 24,
+      "chords": [{ "beat": 1, "symbol": "D" }],
+      "notes": [
+        { "pitch": "D5", "duration": 3 }
+      ]
+    },
+    {
+      "number": 25,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "F#4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 26,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "E5", "duration": 1 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "F#4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 27,
+      "chords": [{ "beat": 1, "symbol": "G/B" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1 },
+        { "pitch": "C5", "duration": 1 },
+        { "pitch": "B4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 28,
+      "chords": [{ "beat": 1, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "F#4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 29,
+      "chords": [{ "beat": 1, "symbol": "D7/F#" }],
+      "notes": [
+        { "pitch": "D4", "duration": 0.5 },
+        { "pitch": "E4", "duration": 0.5 },
+        { "pitch": "F#4", "duration": 0.5 },
+        { "pitch": "G4", "duration": 0.5 },
+        { "pitch": "A4", "duration": 0.5 },
+        { "pitch": "B4", "duration": 0.5 }
+      ]
+    },
+    {
+      "number": 30,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "C5", "duration": 1 },
+        { "pitch": "B4", "duration": 1 },
+        { "pitch": "A4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 31,
+      "rit": true,
+      "chords": [{ "beat": 1, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "B4", "duration": 0.5 },
+        { "pitch": "D5", "duration": 0.5 },
+        { "pitch": "G4", "duration": 1 },
+        { "pitch": "F#4", "duration": 1 }
+      ]
+    },
+    {
+      "number": 32,
+      "repeat_end": true,
+      "barline": "final",
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 3 }
+      ]
+    }
+  ]
+}

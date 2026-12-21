@@ -4,10 +4,39 @@ build-backend = "hatchling.build"
 
 [project]
 name = "any2score"
-version = "0.1.0"
-description = "Convert web chord charts, Jianpu (numbered notation text/images/PDFs), and future audio sources into MuseScore sheet music with melody, chord symbols, and lyrics."
+version = "0.2.0"
+description = "Convert MusicXML, MIDI, Jianpu, web chord charts, and audio into gig-ready offline HTML5 sheet music (live transpose, guitar/ukulele diagrams, Web Audio, smart A4 PDF) and MuseScore 4 scores."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
+authors = [
+    { name = "Victor Lee" },
+]
+keywords = [
+    "sheet-music",
+    "musescore",
+    "musicxml",
+    "midi",
+    "jianpu",
+    "lead-sheet",
+    "chords",
+    "transposition",
+    "audio-transcription",
+    "mcp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Multimedia :: Sound/Audio :: Conversion",
+]
 dependencies = [
     "beautifulsoup4>=4.12.3",
     "google-genai>=1.0.0",
@@ -21,6 +50,11 @@ dependencies = [
     "rich>=13.9.0",
     "typer>=0.12.5",
 ]
+
+[project.urls]
+Homepage = "https://github.com/cwlee-victor/any2score"
+Repository = "https://github.com/cwlee-victor/any2score"
+Issues = "https://github.com/cwlee-victor/any2score/issues"
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.39.0"]

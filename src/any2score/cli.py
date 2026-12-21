@@ -31,7 +31,8 @@ from any2score.piano_arranger import PianoStyle
 from any2score.schema import ScoreSpec
 from any2score.sources.audio import detect_audio_tools, transcribe_audio_to_score
 from any2score.sources.ingest import ingest_sources
-from any2score.sources.jianpu import parse_jianpu_text
+from any2score.sources.jianpu import auto_fix_beats, parse_jianpu_text
+from any2score.sources.score_import import DIRECT_SCORE_EXTS, import_score_file
 from any2score.transpose import transpose_score
 from any2score.validator import validate_score
 
@@ -59,7 +60,7 @@ def fetch(
     ] = Path("work/latest"),
     kind: Annotated[
         str | None,
-        typer.Option("--kind", help="Optional forced kind: web_chord, text_chord, text_jianpu, image_jianpu, pdf_jianpu, audio."),
+        typer.Option("--kind", help="Optional forced kind: web_chord, text_chord, text_jianpu, image_jianpu, pdf_jianpu, audio, musicxml, midi."),
     ] = None,
     query: Annotated[
         str | None,
@@ -135,8 +136,9 @@ def transcribe_audio_cmd(
     time_sig: Annotated[str, typer.Option("--time", help="Time signature (e.g., 4/4, 3/4, 6/8).")] = "4/4",
     grid: Annotated[Literal["eighth", "sixteenth"], typer.Option("--grid", help="Quantization grid resolution.")] = "eighth",
     separate_vocals: Annotated[bool, typer.Option("--separate-vocals", help="Run Demucs vocal separation if installed.")] = False,
+    chords: Annotated[bool, typer.Option("--chords/--no-chords", help="Estimate chord progression via Chroma template matching (default: enabled).")] = True,
 ) -> None:
-    """Extract melody notes, tempo, and key from an audio file into a validated LeadSheet IR JSON."""
+    """Extract melody notes, Chroma chords, tempo, and key from an audio file into a validated LeadSheet IR JSON."""
     try:
         score, stats = transcribe_audio_to_score(
             audio_path=audio_file,
@@ -146,6 +148,7 @@ def transcribe_audio_cmd(
             time_signature=time_sig,
             grid=grid,
             separate_vocals=separate_vocals,
+            detect_chords=chords,
             workdir=output.parent,
         )
     except Exception as exc:
@@ -161,7 +164,8 @@ def transcribe_audio_cmd(
     console.print(
         f"[green]Transcribed audio -> {output}[/green] "
         f"(duration={stats['duration_sec']}s, key={stats['key']}, bpm={stats['bpm']}, "
-        f"notes={stats['detected_notes']}, measures={stats['measures']}, mode={stats['source_mode']})"
+        f"notes={stats['detected_notes']}, chords={stats.get('detected_chords', 0)}, "
+        f"measures={stats['measures']}, mode={stats['source_mode']})"
     )
     if not val.is_valid:
         err_console.print(val.format_report())
@@ -179,11 +183,20 @@ def parse_jianpu_cmd(
         int | None,
         typer.Option("--octave", help="Optional base octave override for Jianpu '1' (e.g., 4 or 3)."),
     ] = None,
+    auto_fix: Annotated[
+        bool,
+        typer.Option("--auto-fix-beats", help="Automatically pad short bars with rests or trim excess beats to match time signature."),
+    ] = False,
 ) -> None:
     """Deterministically convert text Jianpu / Compact DSL (with chords & lyrics) into LeadSheet IR JSON."""
     text = input_file.read_text(encoding="utf-8")
     try:
-        score = parse_jianpu_text(text, default_title=input_file.stem, octave_override=octave)
+        score = parse_jianpu_text(
+            text,
+            default_title=input_file.stem,
+            octave_override=octave,
+            auto_fix_beats_flag=auto_fix,
+        )
     except Exception as exc:
         err_console.print(f"[red]Jianpu parse failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
@@ -234,9 +247,38 @@ def validate(
         raise typer.Exit(code=1)
 
 
+def _load_score_for_build(input_path: Path, auto_fix: bool = False) -> tuple[ScoreSpec, str]:
+    """Load LeadSheet IR JSON, or directly import MusicXML / MXL / MIDI / Jianpu text (zero LLM)."""
+    ext = input_path.suffix.lower()
+    if ext in DIRECT_SCORE_EXTS:
+        score = import_score_file(input_path)
+        label = f"Imported {ext.lstrip('.').upper()} (zero-LLM)"
+    elif ext in {".txt", ".jianpu"}:
+        score = parse_jianpu_text(
+            input_path.read_text(encoding="utf-8"),
+            default_title=input_path.stem,
+            auto_fix_beats_flag=auto_fix,
+        )
+        label = "Parsed Jianpu DSL (zero-LLM)"
+    else:
+        raw = json.loads(input_path.read_text(encoding="utf-8"))
+        score = ScoreSpec.model_validate(raw)
+        label = "LeadSheet IR JSON"
+
+    if auto_fix:
+        auto_fix_beats(score)
+    return score, label
+
+
 @app.command()
 def build(
-    score_json: Annotated[Path, typer.Argument(exists=True, help="Path to validated LeadSheet IR JSON.")],
+    score_input: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            help="Input score: LeadSheet IR .json, OR direct .musicxml / .xml / .mxl / .mid / .midi / .jianpu.txt (zero LLM!).",
+        ),
+    ],
     output: Annotated[
         Path,
         typer.Option("-o", "--output", help="Output path (.html, .mscz, or .musicxml)."),
@@ -247,7 +289,7 @@ def build(
     ] = "lead-sheet",
     piano_style: Annotated[
         PianoStyle,
-        typer.Option("--piano-style", help="Piano accompaniment pattern for piano-vocal layout."),
+        typer.Option("--piano-style", help="Piano accompaniment pattern: ballad | arpeggio | block | jazz | bossa."),
     ] = "ballad",
     transpose: Annotated[
         int,
@@ -267,15 +309,21 @@ def build(
     mp3: Annotated[bool, typer.Option("--mp3", help="Also export MP3 audio via MuseScore 4.")] = False,
     dpi: Annotated[int, typer.Option("--dpi", help="PNG image resolution DPI.")] = 180,
     xml_only: Annotated[bool, typer.Option("--xml-only", help="Only write .musicxml without HTML or MuseScore.")] = False,
+    auto_fix: Annotated[bool, typer.Option("--auto-fix-beats", help="Auto-pad/trim mismatched bar durations before compiling.")] = False,
     no_strict: Annotated[bool, typer.Option("--no-strict", help="Allow compiling despite validation errors.")] = False,
 ) -> None:
-    """Compile LeadSheet IR JSON -> Interactive HTML viewer + MusicXML + MuseScore (.mscz / .pdf / .png)."""
+    """Compile LeadSheet IR, MusicXML (.musicxml/.mxl), MIDI (.mid), or Jianpu -> Interactive HTML5 + MuseScore."""
     try:
-        raw = json.loads(score_json.read_text(encoding="utf-8"))
-        score = ScoreSpec.model_validate(raw)
-    except (json.JSONDecodeError, ValidationError) as exc:
-        err_console.print(f"[red]Invalid LeadSheet IR JSON:[/red]\n{exc}")
+        score, source_label = _load_score_for_build(score_input, auto_fix=auto_fix)
+    except (json.JSONDecodeError, ValidationError, ValueError, OSError) as exc:
+        err_console.print(f"[red]Failed to load score input '{score_input}':[/red]\n{exc}")
         raise typer.Exit(code=1) from exc
+
+    if source_label != "LeadSheet IR JSON":
+        console.print(
+            f"[cyan]{source_label}:[/cyan] {score.title} "
+            f"(key={score.key}, time={score.time_signature}, tempo={score.tempo}, measures={len(score.measures)})"
+        )
 
     if transpose != 0:
         score = transpose_score(score, transpose)
@@ -392,11 +440,15 @@ def generate(
     ] = "lead-sheet",
     piano_style: Annotated[
         PianoStyle,
-        typer.Option("--piano-style", help="Piano accompaniment style for piano-vocal layout."),
+        typer.Option("--piano-style", help="Piano accompaniment style: ballad | arpeggio | block | jazz | bossa."),
     ] = "ballad",
     compact: Annotated[
         bool,
-        typer.Option("--compact", help="Use token-saving Compact Jianpu DSL output (~85% fewer output tokens)."),
+        typer.Option("--compact", help="Use token-saving Compact Jianpu DSL output (~70% fewer output tokens)."),
+    ] = False,
+    auto_fix: Annotated[
+        bool,
+        typer.Option("--auto-fix-beats", help="Auto-pad/trim small bar beat-math errors in Compact Jianpu mode."),
     ] = False,
     pdf: Annotated[bool, typer.Option("--pdf", help="Also export PDF.")] = False,
     png: Annotated[bool, typer.Option("--png", help="Also export PNG pages.")] = False,
@@ -446,6 +498,7 @@ def generate(
             max_retries=retries,
             force_agent=force_llm,
             separate_vocals=separate_vocals,
+            auto_fix_beats_flag=auto_fix,
         )
     except Exception as exc:
         err_console.print(f"[red]Pipeline failed:[/red] {exc}")
@@ -603,7 +656,12 @@ def doctor() -> None:
     table.add_row(
         "Audio Pipeline",
         "[green]READY[/green]",
-        f"YIN built-in; detected: {', '.join(audio_found) or 'WAV native'}; optional: {', '.join(audio_missing) or 'all installed'}",
+        f"YIN melody + Chroma chords built-in; detected: {', '.join(audio_found) or 'WAV native'}; optional: {', '.join(audio_missing) or 'all installed'}",
+    )
+    table.add_row(
+        "Zero-LLM Import",
+        "[green]READY[/green]",
+        "Direct .musicxml / .xml / .mxl / .mid / .midi / .jianpu.txt -> Interactive HTML5",
     )
 
     # Harnesses

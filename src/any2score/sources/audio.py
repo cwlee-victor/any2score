@@ -14,9 +14,10 @@ from typing import Literal
 
 import numpy as np
 
-from any2score.schema import MeasureSpec, NoteEvent, ScoreSpec
+from any2score.schema import ChordEvent, MeasureSpec, NoteEvent, ScoreSpec
 from any2score.sources.models import SourceItem
 from any2score.theory import (
+    KeyInfo,
     midi_to_pitch,
     parse_key,
     parse_time_signature,
@@ -29,6 +30,158 @@ _KS_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66
 _KS_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 _MAJOR_BY_PC = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 _MINOR_BY_PC = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]
+_SHARP_ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+_FLAT_ROOTS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+
+# Weighted chord templates: (suffix, intervals_and_weights, complexity_penalty)
+_CHORD_TEMPLATES: list[tuple[str, dict[int, float], float]] = [
+    ("", {0: 1.0, 4: 0.88, 7: 0.90}, 0.00),
+    ("m", {0: 1.0, 3: 0.88, 7: 0.90}, 0.00),
+    ("7", {0: 1.0, 4: 0.82, 7: 0.82, 10: 0.72}, 0.05),
+    ("m7", {0: 1.0, 3: 0.82, 7: 0.82, 10: 0.72}, 0.05),
+    ("maj7", {0: 1.0, 4: 0.82, 7: 0.82, 11: 0.72}, 0.05),
+    ("dim", {0: 1.0, 3: 0.85, 6: 0.85}, 0.06),
+]
+
+
+def _extract_segment_chroma(segment: np.ndarray, sr: int) -> np.ndarray:
+    """Compute a 12-bin pitch-class chroma vector (C..B) for an audio slice via Hann-windowed FFT."""
+    if len(segment) < 512:
+        return np.zeros(12, dtype=np.float64)
+    n_fft = 4096
+    hop = 2048
+    win = np.hanning(n_fft)
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+    # Keep musical harmonic band ~65 Hz (C2) .. 2100 Hz (C7)
+    valid = (freqs >= 65.0) & (freqs <= 2100.0)
+    v_freqs = freqs[valid]
+    if len(v_freqs) == 0:
+        return np.zeros(12, dtype=np.float64)
+
+    midi_f = 69.0 + 12.0 * np.log2(v_freqs / 440.0)
+    pc_bins = np.round(midi_f).astype(int) % 12
+    # Slightly emphasize bass/mid harmonic fundamentals (C2..B4, MIDI 36..71)
+    oct_weights = np.where((midi_f >= 36.0) & (midi_f <= 71.0), 1.25, 0.85)
+
+    chroma = np.zeros(12, dtype=np.float64)
+    if len(segment) < n_fft:
+        padded = np.zeros(n_fft, dtype=np.float64)
+        padded[: len(segment)] = segment
+        mag = np.abs(np.fft.rfft(padded * win))[valid]
+        np.add.at(chroma, pc_bins, (mag**1.5) * oct_weights)
+    else:
+        for start in range(0, len(segment) - n_fft + 1, hop):
+            frame = segment[start : start + n_fft] * win
+            mag = np.abs(np.fft.rfft(frame))[valid]
+            np.add.at(chroma, pc_bins, (mag**1.5) * oct_weights)
+
+    norm = float(np.linalg.norm(chroma))
+    return chroma / norm if norm > 1e-9 else np.zeros(12, dtype=np.float64)
+
+
+def _diatonic_pcs_for_key(key_info: KeyInfo) -> set[int]:
+    """Return the 7 diatonic pitch classes for major or natural minor key."""
+    tonic_map = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    base = tonic_map[key_info.tonic[0]]
+    alter = 1 if "#" in key_info.tonic else (-1 if "b" in key_info.tonic else 0)
+    tonic_pc = (base + alter) % 12
+    scale = (0, 2, 4, 5, 7, 9, 11) if key_info.mode == "major" else (0, 2, 3, 5, 7, 8, 10)
+    return {(tonic_pc + iv) % 12 for iv in scale}
+
+
+def estimate_chords_chroma(
+    samples: np.ndarray,
+    sr: int,
+    bpm: int,
+    num_measures: int,
+    key_str: str,
+    time_signature: str = "4/4",
+) -> list[list[ChordEvent]]:
+    """Estimate per-measure (and strong half-measure) chords using pure-numpy Chroma template matching."""
+    if num_measures <= 0 or len(samples) < 512:
+        return [[] for _ in range(max(0, num_measures))]
+
+    ts = parse_time_signature(time_signature)
+    key_info = parse_key(key_str)
+    roots = _FLAT_ROOTS if key_info.prefer_flats else _SHARP_ROOTS
+    diatonic = _diatonic_pcs_for_key(key_info)
+
+    # Precompute L2-normalized template vectors + diatonic bonus
+    candidates: list[tuple[str, np.ndarray, float]] = []
+    for root_pc in range(12):
+        for suffix, weights, penalty in _CHORD_TEMPLATES:
+            vec = np.zeros(12, dtype=np.float64)
+            pcs_used = []
+            for iv, w in weights.items():
+                pc = (root_pc + iv) % 12
+                vec[pc] = w
+                pcs_used.append(pc)
+            vec /= float(np.linalg.norm(vec))
+            # Mild diatonic prior keeps detections musically coherent in key
+            diat_ratio = sum(1 for pc in pcs_used if pc in diatonic) / len(pcs_used)
+            prior = 0.045 * diat_ratio - penalty
+            candidates.append((f"{roots[root_pc]}{suffix}", vec, prior))
+
+    bar_sec = float(ts.quarter_capacity) * (60.0 / max(40, bpm))
+    can_split_half = ts.quarter_capacity >= Fraction(4, 1) and ts.beats % 2 == 0
+    half_beat = int(ts.quarter_capacity / 2) + 1
+
+    def score_slice(seg: np.ndarray, prev_sym: str | None) -> tuple[str | None, float]:
+        rms = float(np.sqrt(np.mean(seg**2))) if len(seg) else 0.0
+        if rms < 0.012:
+            return None, 0.0
+        chroma = _extract_segment_chroma(seg, sr)
+        if float(np.sum(chroma)) <= 0.0:
+            return None, 0.0
+        best_sym: str | None = None
+        best_score = -1.0
+        for sym, tmpl, prior in candidates:
+            sc = float(np.dot(chroma, tmpl)) + prior
+            if prev_sym and sym == prev_sym:
+                sc += 0.025  # Continuity smoothing
+            if sc > best_score:
+                best_score = sc
+                best_sym = sym
+        if best_score < 0.52:
+            return None, best_score
+        return best_sym, best_score
+
+    result: list[list[ChordEvent]] = []
+    prev_chord: str | None = None
+    for bar_idx in range(num_measures):
+        s0 = int(bar_idx * bar_sec * sr)
+        s1 = min(len(samples), int((bar_idx + 1) * bar_sec * sr))
+        if s1 - s0 < 512:
+            result.append([])
+            continue
+
+        bar_seg = samples[s0:s1]
+        if can_split_half and (s1 - s0) >= 2048:
+            mid = (s0 + s1) // 2
+            sym1, _sc1 = score_slice(samples[s0:mid], prev_chord)
+            sym2, sc2 = score_slice(samples[mid:s1], sym1 or prev_chord)
+            bar_chords: list[ChordEvent] = []
+            if sym1:
+                bar_chords.append(ChordEvent(beat=1, symbol=sym1))
+                prev_chord = sym1
+            if sym2 and sym2 != sym1 and sc2 >= 0.66:
+                bar_chords.append(ChordEvent(beat=half_beat, symbol=sym2))
+                prev_chord = sym2
+            if not bar_chords:
+                sym_full, _ = score_slice(bar_seg, prev_chord)
+                if sym_full:
+                    bar_chords.append(ChordEvent(beat=1, symbol=sym_full))
+                    prev_chord = sym_full
+            result.append(bar_chords)
+        else:
+            sym_full, _ = score_slice(bar_seg, prev_chord)
+            if sym_full:
+                result.append([ChordEvent(beat=1, symbol=sym_full)])
+                prev_chord = sym_full
+            else:
+                result.append([])
+
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -433,6 +586,7 @@ def _quantize_notes_to_measures(
     key_str: str,
     time_signature: str,
     grid: Literal["eighth", "sixteenth"] = "eighth",
+    duration_sec: float | None = None,
 ) -> list[MeasureSpec]:
     """Quantize DetectedNote list onto an exact rational beat grid and slice cleanly across barlines."""
     key_info = parse_key(key_str)
@@ -442,7 +596,18 @@ def _quantize_notes_to_measures(
     sec_per_beat = 60.0 / bpm
 
     if not notes:
-        return [MeasureSpec(number=1, notes=[NoteEvent(pitch="rest", duration=float(cap))])]
+        bar_sec = float(cap) * sec_per_beat
+        n_bars = max(1, round(duration_sec / bar_sec)) if (duration_sec and bar_sec > 0) else 1
+        beat_durs = [1.0] * int(cap) if cap.denominator == 1 else [float(cap)]
+        return [
+            MeasureSpec(
+                number=idx + 1,
+                section="Chords (Audio)" if idx == 0 else None,
+                barline="final" if idx == n_bars - 1 else "normal",
+                notes=[NoteEvent(pitch="slash", duration=d) for d in beat_durs],
+            )
+            for idx in range(n_bars)
+        ]
 
     # Shift timeline so the first detected note starts cleanly on beat 0
     t_origin = notes[0].start_sec
@@ -526,6 +691,7 @@ def transcribe_audio_to_score(
     time_signature: str = "4/4",
     grid: Literal["eighth", "sixteenth"] = "eighth",
     separate_vocals: bool = False,
+    detect_chords: bool = True,
     workdir: Path | None = None,
 ) -> tuple[ScoreSpec, dict[str, object]]:
     """Transcribe a local audio file into a validated LeadSheet IR ScoreSpec + extraction stats."""
@@ -546,24 +712,43 @@ def transcribe_audio_to_score(
         key_str=key_str,
         time_signature=time_signature,
         grid=grid,
+        duration_sec=len(samples) / sr if sr > 0 else None,
     )
+
+    detected_chord_count = 0
+    if detect_chords and measures:
+        # Always detect harmony from the original full mix when vocals were separated
+        chord_samples, chord_sr = (load_audio_mono(audio_path) if src_path != audio_path else (samples, sr))
+        bar_chords = estimate_chords_chroma(
+            samples=chord_samples,
+            sr=chord_sr,
+            bpm=bpm,
+            num_measures=len(measures),
+            key_str=key_str,
+            time_signature=time_signature,
+        )
+        for meas, ch_list in zip(measures, bar_chords, strict=False):
+            meas.chords = ch_list
+            detected_chord_count += len(ch_list)
 
     score = ScoreSpec(
         title=title or audio_path.stem,
-        subtitle=f"Audio Melody Draft ({source_mode}, {bpm} BPM)",
+        subtitle=f"Audio Lead Sheet Draft ({source_mode}, {bpm} BPM)",
         key=key_str,
         time_signature=parse_time_signature(time_signature).canonical,
         tempo=bpm,
         melody_mode="melody" if detected else "slash_chords",
         notes_about_transcription=(
             f"Automatically extracted from audio '{audio_path.name}' via YIN pitch tracking "
-            f"({source_mode}, {len(detected)} raw notes quantized to {grid}-note grid)."
+            f"+ Chroma chord recognition ({source_mode}, {len(detected)} melody notes, "
+            f"{detected_chord_count} chord events quantized to {grid}-note grid)."
         ),
         measures=measures,
     )
     stats: dict[str, object] = {
         "duration_sec": round(len(samples) / sr, 2),
         "detected_notes": len(detected),
+        "detected_chords": detected_chord_count,
         "bpm": bpm,
         "key": key_str,
         "source_mode": source_mode,
@@ -603,12 +788,14 @@ def ingest_audio_input(
             (
                 f"Audio Transcription Summary: duration={stats['duration_sec']}s, "
                 f"bpm={stats['bpm']}, key={stats['key']}, notes={stats['detected_notes']}, "
+                f"chords={stats.get('detected_chords', 0)}, "
                 f"measures={stats['measures']} ({stats['source_mode']})"
             )
         ]
         for m in parsed_score.measures[:64]:
+            ch_prefix = ("[" + ",".join(c.symbol for c in m.chords) + "] ") if m.chords else ""
             toks = [f"{n.pitch}({n.duration})" for n in m.notes]
-            bar_lines.append(f"Bar {m.number}: " + " ".join(toks))
+            bar_lines.append(f"Bar {m.number}: {ch_prefix}" + " ".join(toks))
         summary_text = "\n".join(bar_lines)
         if stats["detected_notes"] == 0:
             warnings.append("No pitched melody frames detected above noise threshold.")

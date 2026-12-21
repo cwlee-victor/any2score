@@ -1,0 +1,432 @@
+{
+  "title": "Amazing Grace",
+  "subtitle": "Traditional Hymn (New Britain, 1835) · Public Domain Demo",
+  "composer": "Traditional (Virginia Harmony, 1831)",
+  "lyricist": "John Newton (1779)",
+  "arranger": "any2score",
+  "key": "G",
+  "time_signature": "3/4",
+  "tempo": 76,
+  "melody_mode": "melody",
+  "form_summary": "Verse 1 (G) → Verse 2 (G Jazz-Gospel) → Verse 3 (Key Change → A)",
+  "footer_note": "Public Domain Demo · Try 2-Page Spread, V.S. Turn Cue, B♭/E♭ Horn Presets & Ukulele Diagrams",
+  "measures": [
+    {
+      "number": 0,
+      "pickup": true,
+      "section": "Verse 1",
+      "notes": [
+        { "pitch": "D4", "duration": 1, "lyric": "A-" }
+      ]
+    },
+    {
+      "number": 1,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "ma-" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "zing" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 2,
+      "chords": [{ "beat": 1, "symbol": "G7/B" }],
+      "notes": [
+        { "pitch": "B4", "duration": 2, "lyric": "grace!" },
+        { "pitch": "A4", "duration": 1, "lyric": "how" }
+      ]
+    },
+    {
+      "number": 3,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "sweet" },
+        { "pitch": "E4", "duration": 1, "lyric": "the" }
+      ]
+    },
+    {
+      "number": 4,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "D4", "duration": 2, "lyric": "sound," },
+        { "pitch": "D4", "duration": 1, "lyric": "That" }
+      ]
+    },
+    {
+      "number": 5,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "saved" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "a" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 6,
+      "chords": [{ "beat": 1, "symbol": "Em7" }],
+      "notes": [
+        { "pitch": "B4", "duration": 2, "lyric": "wretch" },
+        { "pitch": "A4", "duration": 1, "lyric": "like" }
+      ]
+    },
+    {
+      "number": 7,
+      "chords": [{ "beat": 1, "symbol": "D7sus4" }],
+      "notes": [
+        { "pitch": "D5", "duration": 3, "tie": "start", "lyric": "me!" }
+      ]
+    },
+    {
+      "number": 8,
+      "chords": [{ "beat": 1, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "D5", "duration": 2, "tie": "stop" },
+        { "pitch": "B4", "duration": 1, "lyric": "I" }
+      ]
+    },
+    {
+      "number": 9,
+      "chords": [{ "beat": 1, "symbol": "G/B" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1.5, "lyric": "once" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "was" },
+        { "pitch": "D5", "duration": 0.5, "lyric": "_" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 10,
+      "chords": [{ "beat": 1, "symbol": "Cadd9" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "lost," },
+        { "pitch": "D4", "duration": 1, "lyric": "but" }
+      ]
+    },
+    {
+      "number": 11,
+      "chords": [{ "beat": 1, "symbol": "C" }],
+      "notes": [
+        { "pitch": "E4", "duration": 1.5, "lyric": "now" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "am" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" },
+        { "pitch": "E4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 12,
+      "chords": [{ "beat": 1, "symbol": "G/D" }],
+      "notes": [
+        { "pitch": "D4", "duration": 2, "lyric": "found," },
+        { "pitch": "D4", "duration": 1, "lyric": "Was" }
+      ]
+    },
+    {
+      "number": 13,
+      "chords": [{ "beat": 1, "symbol": "Em7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "blind," },
+        { "pitch": "B4", "duration": 0.5, "lyric": "but" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 14,
+      "chords": [{ "beat": 1, "symbol": "Am7" }, { "beat": 3, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "B4", "duration": 2, "lyric": "now" },
+        { "pitch": "A4", "duration": 1, "lyric": "I" }
+      ]
+    },
+    {
+      "number": 15,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 3, "tie": "start", "lyric": "see." }
+      ]
+    },
+    {
+      "number": 16,
+      "barline": "double",
+      "chords": [{ "beat": 1, "symbol": "C/G" }, { "beat": 3, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "tie": "stop" },
+        { "pitch": "D4", "duration": 1, "lyric": "'Twas" }
+      ]
+    },
+    {
+      "number": 17,
+      "section": "Verse 2",
+      "system_break": true,
+      "cue": "Warm Gospel-Jazz Reharm",
+      "chords": [{ "beat": 1, "symbol": "Gmaj7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "grace" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "that" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 18,
+      "chords": [{ "beat": 1, "symbol": "Bm7" }, { "beat": 3, "symbol": "E7" }],
+      "notes": [
+        { "pitch": "B4", "duration": 2, "lyric": "taught" },
+        { "pitch": "A4", "duration": 1, "lyric": "my" }
+      ]
+    },
+    {
+      "number": 19,
+      "chords": [{ "beat": 1, "symbol": "Am7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "heart" },
+        { "pitch": "E4", "duration": 1, "lyric": "to" }
+      ]
+    },
+    {
+      "number": 20,
+      "chords": [{ "beat": 1, "symbol": "G/D" }, { "beat": 3, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "D4", "duration": 2, "lyric": "fear," },
+        { "pitch": "D4", "duration": 1, "lyric": "And" }
+      ]
+    },
+    {
+      "number": 21,
+      "chords": [{ "beat": 1, "symbol": "Gmaj7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "grace" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "my" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 22,
+      "chords": [{ "beat": 1, "symbol": "Em7" }, { "beat": 3, "symbol": "A7" }],
+      "notes": [
+        { "pitch": "B4", "duration": 2, "lyric": "fears" },
+        { "pitch": "A4", "duration": 1, "lyric": "re-" }
+      ]
+    },
+    {
+      "number": 23,
+      "chords": [{ "beat": 1, "symbol": "Am7" }],
+      "notes": [
+        { "pitch": "D5", "duration": 3, "tie": "start", "lyric": "lieved;" }
+      ]
+    },
+    {
+      "number": 24,
+      "chords": [{ "beat": 1, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "D5", "duration": 2, "tie": "stop" },
+        { "pitch": "B4", "duration": 1, "lyric": "How" }
+      ]
+    },
+    {
+      "number": 25,
+      "chords": [{ "beat": 1, "symbol": "G/B" }],
+      "notes": [
+        { "pitch": "D5", "duration": 1.5, "lyric": "pre-" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "cious" },
+        { "pitch": "D5", "duration": 0.5, "lyric": "_" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 26,
+      "chords": [{ "beat": 1, "symbol": "Em7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "did" },
+        { "pitch": "D4", "duration": 1, "lyric": "that" }
+      ]
+    },
+    {
+      "number": 27,
+      "chords": [{ "beat": 1, "symbol": "Cmaj7" }],
+      "notes": [
+        { "pitch": "E4", "duration": 1.5, "lyric": "grace" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "ap-" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" },
+        { "pitch": "E4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 28,
+      "chords": [{ "beat": 1, "symbol": "G/D" }],
+      "notes": [
+        { "pitch": "D4", "duration": 2, "lyric": "pear" },
+        { "pitch": "D4", "duration": 1, "lyric": "The" }
+      ]
+    },
+    {
+      "number": 29,
+      "chords": [{ "beat": 1, "symbol": "Em7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "lyric": "hour" },
+        { "pitch": "B4", "duration": 0.5, "lyric": "I" },
+        { "pitch": "G4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 30,
+      "chords": [{ "beat": 1, "symbol": "Am7" }, { "beat": 3, "symbol": "D7" }],
+      "notes": [
+        { "pitch": "B4", "duration": 2, "lyric": "first" },
+        { "pitch": "A4", "duration": 1, "lyric": "be-" }
+      ]
+    },
+    {
+      "number": 31,
+      "chords": [{ "beat": 1, "symbol": "G" }],
+      "notes": [
+        { "pitch": "G4", "duration": 3, "tie": "start", "lyric": "lieved." }
+      ]
+    },
+    {
+      "number": 32,
+      "barline": "double",
+      "chords": [{ "beat": 1, "symbol": "E7sus4" }, { "beat": 3, "symbol": "E7" }],
+      "notes": [
+        { "pitch": "G4", "duration": 2, "tie": "stop" },
+        { "pitch": "E4", "duration": 1, "lyric": "When" }
+      ]
+    },
+    {
+      "number": 33,
+      "section": "Verse 3 (Key Change)",
+      "key": "A",
+      "system_break": true,
+      "cue": "Modulate up +2 to A Major",
+      "chords": [{ "beat": 1, "symbol": "A" }],
+      "notes": [
+        { "pitch": "A4", "duration": 2, "lyric": "we've" },
+        { "pitch": "C#5", "duration": 0.5, "lyric": "been" },
+        { "pitch": "A4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 34,
+      "chords": [{ "beat": 1, "symbol": "A7/C#" }],
+      "notes": [
+        { "pitch": "C#5", "duration": 2, "lyric": "there" },
+        { "pitch": "B4", "duration": 1, "lyric": "ten" }
+      ]
+    },
+    {
+      "number": 35,
+      "chords": [{ "beat": 1, "symbol": "D" }],
+      "notes": [
+        { "pitch": "A4", "duration": 2, "lyric": "thou-" },
+        { "pitch": "F#4", "duration": 1, "lyric": "sand" }
+      ]
+    },
+    {
+      "number": 36,
+      "chords": [{ "beat": 1, "symbol": "A" }],
+      "notes": [
+        { "pitch": "E4", "duration": 2, "lyric": "years," },
+        { "pitch": "E4", "duration": 1, "lyric": "Bright" }
+      ]
+    },
+    {
+      "number": 37,
+      "chords": [{ "beat": 1, "symbol": "A" }],
+      "notes": [
+        { "pitch": "A4", "duration": 2, "lyric": "shi-" },
+        { "pitch": "C#5", "duration": 0.5, "lyric": "ning" },
+        { "pitch": "A4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 38,
+      "chords": [{ "beat": 1, "symbol": "F#m7" }],
+      "notes": [
+        { "pitch": "C#5", "duration": 2, "lyric": "as" },
+        { "pitch": "B4", "duration": 1, "lyric": "the" }
+      ]
+    },
+    {
+      "number": 39,
+      "chords": [{ "beat": 1, "symbol": "E7sus4" }],
+      "notes": [
+        { "pitch": "E5", "duration": 3, "tie": "start", "lyric": "sun," }
+      ]
+    },
+    {
+      "number": 40,
+      "chords": [{ "beat": 1, "symbol": "E7" }],
+      "notes": [
+        { "pitch": "E5", "duration": 2, "tie": "stop" },
+        { "pitch": "C#5", "duration": 1, "lyric": "We've" }
+      ]
+    },
+    {
+      "number": 41,
+      "chords": [{ "beat": 1, "symbol": "A/C#" }],
+      "notes": [
+        { "pitch": "E5", "duration": 1.5, "lyric": "no" },
+        { "pitch": "C#5", "duration": 0.5, "lyric": "less" },
+        { "pitch": "E5", "duration": 0.5, "lyric": "_" },
+        { "pitch": "C#5", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 42,
+      "chords": [{ "beat": 1, "symbol": "D" }],
+      "notes": [
+        { "pitch": "A4", "duration": 2, "lyric": "days" },
+        { "pitch": "E4", "duration": 1, "lyric": "to" }
+      ]
+    },
+    {
+      "number": 43,
+      "chords": [{ "beat": 1, "symbol": "Dmaj7" }],
+      "notes": [
+        { "pitch": "F#4", "duration": 1.5, "lyric": "sing" },
+        { "pitch": "A4", "duration": 0.5, "lyric": "God's" },
+        { "pitch": "A4", "duration": 0.5, "lyric": "_" },
+        { "pitch": "F#4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 44,
+      "chords": [{ "beat": 1, "symbol": "A/E" }],
+      "notes": [
+        { "pitch": "E4", "duration": 2, "lyric": "praise" },
+        { "pitch": "E4", "duration": 1, "lyric": "Than" }
+      ]
+    },
+    {
+      "number": 45,
+      "chords": [{ "beat": 1, "symbol": "F#m7" }],
+      "notes": [
+        { "pitch": "A4", "duration": 2, "lyric": "when" },
+        { "pitch": "C#5", "duration": 0.5, "lyric": "we'd" },
+        { "pitch": "A4", "duration": 0.5, "lyric": "_" }
+      ]
+    },
+    {
+      "number": 46,
+      "rit": true,
+      "chords": [{ "beat": 1, "symbol": "Bm7" }, { "beat": 3, "symbol": "E7" }],
+      "notes": [
+        { "pitch": "C#5", "duration": 2, "lyric": "first" },
+        { "pitch": "B4", "duration": 1, "lyric": "be-" }
+      ]
+    },
+    {
+      "number": 47,
+      "chords": [{ "beat": 1, "symbol": "D/A" }],
+      "notes": [
+        { "pitch": "A4", "duration": 3, "tie": "start", "lyric": "gun." }
+      ]
+    },
+    {
+      "number": 48,
+      "barline": "final",
+      "chords": [{ "beat": 1, "symbol": "A" }],
+      "notes": [
+        { "pitch": "A4", "duration": 3, "tie": "stop" }
+      ]
+    }
+  ]
+}

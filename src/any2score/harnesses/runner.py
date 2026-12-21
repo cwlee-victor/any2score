@@ -26,7 +26,7 @@ from any2score.musescore import ExportResult, export_with_musescore
 from any2score.piano_arranger import PianoStyle
 from any2score.schema import ScoreSpec
 from any2score.sources.ingest import ingest_sources
-from any2score.sources.jianpu import parse_jianpu_text
+from any2score.sources.jianpu import auto_fix_beats, parse_jianpu_text
 from any2score.sources.models import SourceBundle
 from any2score.validator import ValidationResult, validate_score
 
@@ -52,6 +52,7 @@ def generate_score_via_harness(
     prefer_melody: bool = True,
     compact_jianpu: bool = False,
     max_retries: int = 3,
+    auto_fix_beats_flag: bool = False,
 ) -> tuple[ScoreSpec, ValidationResult, int, str, bool]:
     """Drive any AgentHarness through generation + strict validation/self-repair loop."""
     image_paths = [Path(p) for p in bundle.all_image_paths]
@@ -94,7 +95,11 @@ def generate_score_via_harness(
         if compact_jianpu:
             last_payload = extract_text_block(resp.raw_text)
             try:
-                score = parse_jianpu_text(last_payload, default_title=bundle.inferred_title or "Untitled")
+                score = parse_jianpu_text(
+                    last_payload,
+                    default_title=bundle.inferred_title or "Untitled",
+                    auto_fix_beats_flag=auto_fix_beats_flag,
+                )
                 validation = validate_score(score)
                 if validation.is_valid:
                     return score, validation, attempt, used_harness_name, fallback_used
@@ -109,6 +114,8 @@ def generate_score_via_harness(
             try:
                 data = json.loads(last_payload)
                 score = ScoreSpec.model_validate(data)
+                if auto_fix_beats_flag:
+                    auto_fix_beats(score)
                 validation = validate_score(score)
                 if validation.is_valid:
                     return score, validation, attempt, used_harness_name, fallback_used
@@ -164,6 +171,7 @@ def run_with_harness(
     prefer_melody: bool = True,
     compact_jianpu: bool = False,
     max_retries: int = 3,
+    auto_fix_beats_flag: bool = False,
     force_agent: bool = False,
     separate_vocals: bool = False,
     bpm_override: int | None = None,
@@ -212,6 +220,7 @@ def run_with_harness(
             prefer_melody=prefer_melody,
             compact_jianpu=compact_jianpu,
             max_retries=max_retries,
+            auto_fix_beats_flag=auto_fix_beats_flag,
         )
 
     if not score.source_urls:

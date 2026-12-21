@@ -15,6 +15,8 @@ SourceKind = Literal[
     "image_jianpu",
     "pdf_jianpu",
     "audio",
+    "musicxml",
+    "midi",
 ]
 
 

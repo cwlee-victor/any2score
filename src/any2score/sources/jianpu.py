@@ -20,6 +20,7 @@ from any2score.theory import (
     jianpu_degree_to_pitch,
     normalize_accidentals,
     parse_chord,
+    parse_duration,
     parse_key,
     parse_time_signature,
 )
@@ -210,10 +211,78 @@ def _format_fraction_for_ir(frac: Fraction) -> float | str:
     return f"{frac.numerator}/{frac.denominator}"
 
 
+def auto_fix_beats(score: ScoreSpec) -> list[str]:
+    """Deterministically pad short measures with rests or trim excess trailing beats to exact meter capacity."""
+    fixes: list[str] = []
+    cur_ts = parse_time_signature(score.time_signature)
+
+    for idx, meas in enumerate(score.measures):
+        if meas.time_signature:
+            cur_ts = parse_time_signature(meas.time_signature)
+        cap = cur_ts.quarter_capacity
+        if meas.pickup:
+            continue
+
+        durs = [parse_duration(n.duration) for n in meas.notes]
+        total = sum(durs, Fraction(0, 1))
+        if total == cap:
+            continue
+
+        bar_num = meas.number if meas.number is not None else (idx + 1)
+        if total < cap:
+            gap = cap - total
+            if meas.notes and meas.notes[-1].is_rest:
+                meas.notes[-1].duration = _format_fraction_for_ir(durs[-1] + gap)
+            else:
+                meas.notes.append(NoteEvent(pitch="rest", duration=_format_fraction_for_ir(gap)))
+            fixes.append(f"Bar {bar_num}: padded +{float(gap):g} beat rest ({float(total):g} -> {float(cap):g})")
+        else:
+            excess = total - cap
+            trimmed = Fraction(0, 1)
+            while meas.notes and trimmed < excess:
+                last_d = parse_duration(meas.notes[-1].duration)
+                need = excess - trimmed
+                if last_d <= need and len(meas.notes) > 1:
+                    meas.notes.pop()
+                    trimmed += last_d
+                else:
+                    new_d = max(Fraction(1, 16), last_d - need)
+                    meas.notes[-1].duration = _format_fraction_for_ir(new_d)
+                    if meas.notes[-1].tie == "start":
+                        meas.notes[-1].tie = None
+                    elif meas.notes[-1].tie == "continue":
+                        meas.notes[-1].tie = "stop"
+                    trimmed += last_d - new_d
+                    break
+            fixes.append(f"Bar {bar_num}: trimmed -{float(excess):g} excess beats ({float(total):g} -> {float(cap):g})")
+
+        # Filter any chords whose beat offset exceeds measure capacity
+        meas.chords = [
+            ch for ch in meas.chords if parse_duration(ch.beat) <= cap
+        ]
+
+    # Clean up any dangling ties after trimming/padding
+    flat_notes = [n for m in score.measures for n in m.notes]
+    for i, n in enumerate(flat_notes):
+        prev_n = flat_notes[i - 1] if i > 0 else None
+        next_n = flat_notes[i + 1] if i + 1 < len(flat_notes) else None
+        if n.tie in {"start", "continue"} and (
+            next_n is None or next_n.is_rest or next_n.pitch != n.pitch or next_n.tie not in {"stop", "continue"}
+        ):
+            n.tie = "stop" if n.tie == "continue" else None
+        if n.tie in {"stop", "continue"} and (
+            prev_n is None or prev_n.is_rest or prev_n.pitch != n.pitch or prev_n.tie not in {"start", "continue"}
+        ):
+            n.tie = "start" if n.tie == "continue" else None
+
+    return fixes
+
+
 def parse_jianpu_text(
     text: str,
     default_title: str = "Untitled Jianpu Score",
     octave_override: int | None = None,
+    auto_fix_beats_flag: bool = False,
 ) -> ScoreSpec:
     """Deterministically parse text Jianpu (with chords & aligned lyrics) into a ScoreSpec IR."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -551,7 +620,7 @@ def parse_jianpu_text(
             )
         )
 
-    return ScoreSpec(
+    score = ScoreSpec(
         title=title,
         subtitle=subtitle,
         composer=composer,
@@ -563,6 +632,9 @@ def parse_jianpu_text(
         melody_mode="melody" if has_pitched_melody else "slash_chords",
         measures=ir_measures,
     )
+    if auto_fix_beats_flag:
+        auto_fix_beats(score)
+    return score
 
 
 def looks_like_jianpu_text(text: str) -> bool:

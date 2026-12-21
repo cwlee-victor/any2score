@@ -18,7 +18,8 @@ from any2score.piano_arranger import PianoStyle
 from any2score.schema import ScoreSpec
 from any2score.sources.audio import transcribe_audio_to_score
 from any2score.sources.ingest import ingest_sources
-from any2score.sources.jianpu import parse_jianpu_text
+from any2score.sources.jianpu import auto_fix_beats, parse_jianpu_text
+from any2score.sources.score_import import DIRECT_SCORE_EXTS, import_score_file
 from any2score.transpose import transpose_score
 from any2score.validator import validate_score
 
@@ -57,13 +58,30 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "jianpu_text": {"type": "string"},
                 "output_json": {"type": "string", "default": "work/mcp_job/score.json"},
                 "title": {"type": "string", "default": "Untitled"},
+                "auto_fix_beats": {"type": "boolean", "default": False},
             },
             "required": ["jianpu_text"],
         },
     },
     {
+        "name": "any2score_import_score",
+        "description": (
+            "Zero-LLM direct importer converting .musicxml, .xml, .mxl, .mid, or .midi files "
+            "into a validated LeadSheet IR JSON."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_path": {"type": "string"},
+                "output_json": {"type": "string", "default": "work/mcp_job/imported_score.json"},
+                "title": {"type": "string"},
+            },
+            "required": ["input_path"],
+        },
+    },
+    {
         "name": "any2score_transcribe_audio",
-        "description": "Extract quantized vocal/instrument melody draft from a local audio file into LeadSheet IR JSON.",
+        "description": "Extract quantized melody & Chroma chord progression draft from a local audio file into LeadSheet IR JSON.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -73,6 +91,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "key": {"type": "string"},
                 "time_signature": {"type": "string", "default": "4/4"},
                 "separate_vocals": {"type": "boolean", "default": False},
+                "detect_chords": {"type": "boolean", "default": True},
             },
             "required": ["audio_path"],
         },
@@ -91,17 +110,18 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "any2score_build",
         "description": (
-            "Compile validated LeadSheet IR JSON into an interactive HTML5 sheet music app (.html) "
-            "plus MusicXML 4.0 and MuseScore 4 outputs (.mscz, .pdf, .png, .mid)."
+            "Compile LeadSheet IR JSON (or direct .musicxml/.xml/.mxl/.mid/.midi/.jianpu.txt) "
+            "into an interactive HTML5 sheet music app (.html) plus MusicXML 4.0 and MuseScore 4 outputs (.mscz, .pdf, .png, .mid)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "score_json_path": {"type": "string"},
+                "score_json_path": {"type": "string", "description": "Path to .json, .musicxml, .mxl, .mid, or .jianpu.txt file."},
                 "output_path": {"type": "string", "default": "out/score.html"},
                 "layout": {"type": "string", "enum": ["lead-sheet", "piano-vocal"], "default": "lead-sheet"},
-                "piano_style": {"type": "string", "enum": ["ballad", "arpeggio", "block"], "default": "ballad"},
+                "piano_style": {"type": "string", "enum": ["ballad", "arpeggio", "block", "jazz", "bossa"], "default": "ballad"},
                 "transpose": {"type": "integer", "default": 0},
+                "auto_fix_beats": {"type": "boolean", "default": False},
                 "pdf": {"type": "boolean", "default": True},
                 "png": {"type": "boolean", "default": False},
                 "mid": {"type": "boolean", "default": False},
@@ -155,6 +175,7 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
         score = parse_jianpu_text(
             str(args["jianpu_text"]),
             default_title=str(args.get("title", "Untitled")),
+            auto_fix_beats_flag=bool(args.get("auto_fix_beats", False)),
         )
         out_path = Path(str(args.get("output_json", "work/mcp_job/score.json")))
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,6 +192,26 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "key": score.key,
         }
 
+    if name == "any2score_import_score":
+        in_path = Path(str(args["input_path"])).expanduser().resolve()
+        score = import_score_file(in_path, title_override=args.get("title"))
+        out_path = Path(str(args.get("output_json", "work/mcp_job/imported_score.json")))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(
+            json.dumps(score.model_dump(exclude_none=True), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        val = validate_score(score)
+        return {
+            "output_json": str(out_path.resolve()),
+            "valid": val.is_valid,
+            "title": score.title,
+            "key": score.key,
+            "time_signature": score.time_signature,
+            "tempo": score.tempo,
+            "measures": len(score.measures),
+        }
+
     if name == "any2score_transcribe_audio":
         audio_path = Path(str(args["audio_path"])).expanduser().resolve()
         out_path = Path(str(args.get("output_json", "work/mcp_job/audio_score.json")))
@@ -180,6 +221,7 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
             key_override=args.get("key"),
             time_signature=str(args.get("time_signature", "4/4")),
             separate_vocals=bool(args.get("separate_vocals", False)),
+            detect_chords=bool(args.get("detect_chords", True)),
             workdir=out_path.parent,
         )
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -207,7 +249,19 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
     if name == "any2score_build":
         p = Path(str(args["score_json_path"]))
-        score = ScoreSpec.model_validate(json.loads(p.read_text(encoding="utf-8")))
+        ext = p.suffix.lower()
+        if ext in DIRECT_SCORE_EXTS:
+            score = import_score_file(p)
+        elif ext in {".txt", ".jianpu"}:
+            score = parse_jianpu_text(
+                p.read_text(encoding="utf-8"),
+                default_title=p.stem,
+                auto_fix_beats_flag=bool(args.get("auto_fix_beats", False)),
+            )
+        else:
+            score = ScoreSpec.model_validate(json.loads(p.read_text(encoding="utf-8")))
+        if bool(args.get("auto_fix_beats", False)):
+            auto_fix_beats(score)
         tr = int(args.get("transpose", 0))
         if tr != 0:
             score = transpose_score(score, tr)

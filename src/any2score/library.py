@@ -107,14 +107,14 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
         for e in entries
     ]
     data_json = json.dumps(cards_data, ensure_ascii=False).replace("</", "<\\/")
-    count_label = html_lib.escape(f"{len(entries)} 首樂譜")
+    count_label = html_lib.escape(f"{len(entries)} score(s)")
 
     html_doc = f"""<!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>any2score 歌本總覽 ({count_label})</title>
+  <title>any2score Songbook Hub ({count_label})</title>
   <style>
     :root {{
       --bg: #f8fafc; --card: #ffffff; --fg: #0f172a; --muted: #64748b;
@@ -174,30 +174,98 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
   <div class="wrap">
     <header>
       <div>
-        <h1>any2score 個人歌本</h1>
-        <div class="sub">互動式五線譜 · 即時移調 · 高低八度 · Web Audio 試聽 · PDF / MuseScore 匯出</div>
+        <h1 id="hub-title">any2score Songbook</h1>
+        <div id="hub-sub" class="sub">Interactive Sheet Music · Live Transpose · Guitar/Ukulele Chords · Web Audio · PDF &amp; MuseScore Export</div>
       </div>
-      <div class="badge" id="song-count">{count_label}</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="badge" id="song-count">{count_label}</div>
+        <select id="hub-lang" class="sel" style="height:30px;font-size:12px;" aria-label="Language">
+          <option value="en">EN</option>
+          <option value="zh-Hant">繁中</option>
+          <option value="zh-Hans">简中</option>
+        </select>
+      </div>
     </header>
 
     <div class="controls">
-      <input id="q" class="search" type="search" placeholder="搜尋歌名、歌手、詞曲作者..." />
-      <select id="f-key" class="sel"><option value="">所有調性</option></select>
+      <input id="q" class="search" type="search" placeholder="Search title, composer, key..." />
+      <select id="f-key" class="sel"><option value="">All Keys</option></select>
       <select id="f-mode" class="sel">
-        <option value="">所有譜種</option>
-        <option value="melody">含主旋律</option>
-        <option value="slash_chords">節奏 Slash 和弦譜</option>
+        <option value="">All Formats</option>
+        <option value="melody">Lead Melody</option>
+        <option value="slash_chords">Slash Chords</option>
       </select>
     </div>
 
     <div id="grid" class="grid"></div>
-    <div id="empty" class="empty" style="display:none;">找不到符合條件的歌曲。</div>
+    <div id="empty" class="empty" style="display:none;">No matching scores found.</div>
   </div>
 
   <script id="library-data" type="application/json">{data_json}</script>
   <script>
   (function () {{
     const SONGS = JSON.parse(document.getElementById("library-data").textContent);
+    const HUB_I18N = {{
+      en: {{
+        title: "any2score Songbook",
+        sub: "Interactive Sheet Music · Live Transpose · Guitar/Ukulele Chords · Web Audio · PDF & MuseScore Export",
+        searchPh: "Search title, composer, lyricist, key...",
+        allKeys: "All Keys",
+        allModes: "All Formats",
+        melody: "Lead Melody",
+        slash: "Slash Chords",
+        empty: "No matching scores found.",
+        count: (a, b) => `${{a}} / ${{b}} score(s)`,
+        bars: (n) => `${{n}} bars`,
+        open: "Open Interactive Score",
+        comp: "Music: ",
+        lyr: "Lyrics: "
+      }},
+      "zh-Hant": {{
+        title: "any2score 個人歌本",
+        sub: "互動式五線譜 · 即時移調 · 吉他/烏克麗麗指法 · Web Audio 試聽 · PDF / MuseScore 匯出",
+        searchPh: "搜尋歌名、歌手、詞曲作者、調性...",
+        allKeys: "所有調性",
+        allModes: "所有譜種",
+        melody: "含主旋律",
+        slash: "節奏 Slash 和弦譜",
+        empty: "找不到符合條件的歌曲。",
+        count: (a, b) => `${{a}} / ${{b}} 首樂譜`,
+        bars: (n) => `${{n}} 小節`,
+        open: "開啟互動樂譜",
+        comp: "曲：",
+        lyr: "詞："
+      }},
+      "zh-Hans": {{
+        title: "any2score 个人歌本",
+        sub: "交互式五线谱 · 实时移调 · 吉他/尤克里里指法 · Web Audio 试听 · PDF / MuseScore 导出",
+        searchPh: "搜索歌名、歌手、词曲作者、调性...",
+        allKeys: "所有调性",
+        allModes: "所有谱种",
+        melody: "含主旋律",
+        slash: "节奏 Slash 和弦谱",
+        empty: "找不到符合条件的歌曲。",
+        count: (a, b) => `${{a}} / ${{b}} 首乐谱`,
+        bars: (n) => `${{n}} 小节`,
+        open: "打开交互乐谱",
+        comp: "曲：",
+        lyr: "词："
+      }}
+    }};
+    function detectLang() {{
+      try {{
+        const saved = window.localStorage && window.localStorage.getItem("any2score_lang");
+        if (saved && HUB_I18N[saved]) return saved;
+      }} catch (_) {{}}
+      const nl = (typeof navigator !== "undefined" && navigator.language) ? navigator.language.toLowerCase() : "";
+      if (nl.startsWith("zh-cn") || nl.startsWith("zh-sg") || nl.includes("hans")) return "zh-Hans";
+      if (nl.startsWith("zh")) return "zh-Hant";
+      return "en";
+    }}
+    let lang = detectLang();
+    const langSel = document.getElementById("hub-lang");
+    langSel.value = lang;
+
     const keySel = document.getElementById("f-key");
     const keys = Array.from(new Set(SONGS.map(s => s.key))).sort();
     keys.forEach(k => {{
@@ -206,7 +274,22 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
       keySel.appendChild(opt);
     }});
 
+    function applyHubLang() {{
+      const L = HUB_I18N[lang] || HUB_I18N.en;
+      document.documentElement.lang = lang;
+      document.getElementById("hub-title").textContent = L.title;
+      document.getElementById("hub-sub").textContent = L.sub;
+      document.getElementById("q").placeholder = L.searchPh;
+      keySel.options[0].textContent = L.allKeys;
+      const fm = document.getElementById("f-mode");
+      fm.options[0].textContent = L.allModes;
+      fm.options[1].textContent = L.melody;
+      fm.options[2].textContent = L.slash;
+      document.getElementById("empty").textContent = L.empty;
+    }}
+
     function render() {{
+      const L = HUB_I18N[lang] || HUB_I18N.en;
       const q = document.getElementById("q").value.trim().toLowerCase();
       const fk = keySel.value;
       const fm = document.getElementById("f-mode").value;
@@ -216,7 +299,7 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
         if (!q) return true;
         return `${{s.title}} ${{s.subtitle}} ${{s.composer}} ${{s.lyricist}} ${{s.key}}`.toLowerCase().includes(q);
       }});
-      document.getElementById("song-count").textContent = `${{list.length}} / ${{SONGS.length}} 首樂譜`;
+      document.getElementById("song-count").textContent = L.count(list.length, SONGS.length);
       const grid = document.getElementById("grid");
       const empty = document.getElementById("empty");
       grid.innerHTML = "";
@@ -224,7 +307,7 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
       list.forEach(s => {{
         const card = document.createElement("div");
         card.className = "song-card";
-        const credits = [s.composer ? `曲：${{s.composer}}` : "", s.lyricist ? `詞：${{s.lyricist}}` : ""].filter(Boolean).join(" · ");
+        const credits = [s.composer ? `${{L.comp}}${{s.composer}}` : "", s.lyricist ? `${{L.lyr}}${{s.lyricist}}` : ""].filter(Boolean).join(" · ");
         card.innerHTML = `
           <div>
             <a class="song-title" href="${{s.htmlHref}}">${{s.title}}</a>
@@ -233,11 +316,11 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
           <div class="badges">
             <span class="badge">Key: ${{s.key}}</span>
             <span class="badge badge-muted">${{s.timeSignature}} · ♩=${{s.tempo}}</span>
-            <span class="badge badge-muted">${{s.measures}} 小節</span>
-            <span class="badge badge-muted">${{s.melodyMode === "slash_chords" ? "Slash 和弦譜" : "完整主旋律"}}</span>
+            <span class="badge badge-muted">${{L.bars(s.measures)}}</span>
+            <span class="badge badge-muted">${{s.melodyMode === "slash_chords" ? L.slash : L.melody}}</span>
           </div>
           <div class="actions">
-            <a class="btn btn-primary" href="${{s.htmlHref}}">開啟互動樂譜</a>
+            <a class="btn btn-primary" href="${{s.htmlHref}}">${{L.open}}</a>
             ${{s.pdfHref ? `<a class="btn" href="${{s.pdfHref}}" download>PDF</a>` : ""}}
             ${{s.msczHref ? `<a class="btn" href="${{s.msczHref}}" download>.mscz</a>` : ""}}
             ${{s.xmlHref ? `<a class="btn" href="${{s.xmlHref}}" download>.musicxml</a>` : ""}}
@@ -247,9 +330,16 @@ def build_library_index(out_dir: Path, output_path: Path | None = None) -> tuple
       }});
     }}
 
+    langSel.addEventListener("change", () => {{
+      lang = langSel.value;
+      try {{ if (window.localStorage) window.localStorage.setItem("any2score_lang", lang); }} catch (_) {{}}
+      applyHubLang();
+      render();
+    }});
     document.getElementById("q").addEventListener("input", render);
     keySel.addEventListener("change", render);
     document.getElementById("f-mode").addEventListener("change", render);
+    applyHubLang();
     render();
   }})();
   </script>

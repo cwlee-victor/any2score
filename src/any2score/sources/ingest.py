@@ -24,6 +24,7 @@ from any2score.sources.media_links import (
     is_youtube_url,
 )
 from any2score.sources.models import SourceBundle, SourceItem
+from any2score.sources.score_import import DIRECT_SCORE_EXTS, ingest_direct_score_file
 from any2score.sources.web_chord import fetch_web_chord_url, parse_chord_chart_text
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
@@ -110,6 +111,9 @@ def ingest_single_input(
             key_override=key_override,
             separate_vocals=separate_vocals,
         )
+
+    if suffix in DIRECT_SCORE_EXTS or force_kind in {"musicxml", "midi"}:
+        return ingest_direct_score_file(file_path)
 
     if suffix in IMAGE_EXTS | PDF_EXTS or force_kind in {"image_jianpu", "pdf_jianpu"}:
         return ingest_jianpu_file(file_path, images_dir)

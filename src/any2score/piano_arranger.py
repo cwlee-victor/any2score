@@ -20,7 +20,7 @@ from any2score.theory import (
     parse_time_signature,
 )
 
-PianoStyle = Literal["ballad", "arpeggio", "block"]
+PianoStyle = Literal["ballad", "arpeggio", "block", "jazz", "bossa"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,14 +41,29 @@ def _choose_rh_voicing(
     chord: ParsedChord,
     prev_midis: list[int] | None,
     prefer_flats: bool,
+    style: PianoStyle = "ballad",
 ) -> tuple[list[int], tuple[Pitch, ...]]:
     """Build a compact 3-4 note right-hand voicing near C4..E5 with smooth voice leading."""
     if chord.is_no_chord:
         return ([], ())
 
-    # Select core chord tones (root, 3rd/sus, 5th, 7th/9th — cap at 4 notes for clean pop voicings)
+    # Select core chord tones (cap at 4 notes; jazz/bossa prefer guide-tone 3-7-9/6 color)
     raw_intervals = list(chord.intervals)
-    if len(raw_intervals) > 4:
+    if style in {"jazz", "bossa"}:
+        if len(raw_intervals) >= 4:
+            # Prefer rootless/shell guide-tone color: 3rd, 5th/6th, 7th, and 9th/extension (or root if 3-note)
+            third = raw_intervals[1]
+            seventh = raw_intervals[3] if len(raw_intervals) > 3 else raw_intervals[-1]
+            color = raw_intervals[-1] if len(raw_intervals) > 4 else (14 if 4 in raw_intervals or 3 in raw_intervals else raw_intervals[2])
+            fifth = raw_intervals[2]
+            kept = [third, fifth, seventh]
+            if color not in kept:
+                kept.append(color)
+        else:
+            # Triad -> add tasteful 6th or maj7/9 color? Keep chord-faithful triad + octave or 6th?
+            # Stay strictly chord-faithful to the chord symbol's intervals!
+            kept = raw_intervals
+    elif len(raw_intervals) > 4:
         # Keep root, 3rd/sus, 7th, and top extension (omit 5th if crowded)
         kept = [raw_intervals[0], raw_intervals[1], raw_intervals[3], raw_intervals[-1]]
     else:
@@ -187,12 +202,51 @@ def _measure_chord_spans(
     return spans, active
 
 
+def _choose_walking_tones(
+    chord: ParsedChord,
+    next_chord: ParsedChord | None,
+    prefer_flats: bool,
+) -> tuple[Pitch, Pitch, Pitch, Pitch]:
+    """Build 4 jazz walking-bass quarter-note pitches (root -> 3rd -> 5th -> chromatic approach)."""
+    root_p, fifth_p, _ = _choose_lh_bass(chord, prefer_flats=prefer_flats)
+    base_m = root_p.midi
+
+    # Beat 2: chord 3rd (or 2nd/4th for sus chords)
+    third_iv = chord.intervals[1] if len(chord.intervals) > 1 else 4
+    third_m = base_m + (third_iv % 12)
+    if third_m > 55:
+        third_m -= 12
+    third_p = midi_to_pitch(third_m, prefer_flats=prefer_flats)
+
+    # Beat 4: chromatic half-step approach into next chord's bass root (or diatonic 6th/7th)
+    if next_chord is not None and not next_chord.is_no_chord:
+        nxt_root, _, _ = _choose_lh_bass(next_chord, prefer_flats=prefer_flats)
+        nxt_m = nxt_root.midi
+        # Approach from 1 semitone below if fifth_p is below nxt_m, else 1 semitone above
+        approach_m = nxt_m - 1 if fifth_p.midi <= nxt_m else nxt_m + 1
+        if approach_m == fifth_p.midi:
+            approach_m = nxt_m + 1 if fifth_p.midi < nxt_m else nxt_m - 1
+        while approach_m < 34:
+            approach_m += 12
+        while approach_m > 55:
+            approach_m -= 12
+    else:
+        # Scalar passing tone (major 6th / b7th above root)
+        approach_m = base_m + (10 if 10 in chord.intervals else 9)
+        if approach_m > 55:
+            approach_m -= 12
+
+    approach_p = midi_to_pitch(approach_m, prefer_flats=prefer_flats)
+    return (root_p, third_p, fifth_p, approach_p)
+
+
 def _render_span_events(
     span_dur: Fraction,
     chord: ParsedChord | None,
     rh_pitches: tuple[Pitch, ...],
     prefer_flats: bool,
     style: PianoStyle,
+    next_chord: ParsedChord | None = None,
 ) -> tuple[list[PianoEvent], list[PianoEvent]]:
     """Generate RH and LH events for one chord span of length span_dur."""
     if chord is None or chord.is_no_chord or not rh_pitches:
@@ -203,6 +257,90 @@ def _render_span_events(
     if style == "block":
         rh = [PianoEvent(rh_pitches, span_dur)]
         lh = [PianoEvent((root_p, oct_p) if root_p.midi <= 45 else (root_p,), span_dur)]
+        return (rh, lh)
+
+    if style == "jazz":
+        w1, w2, w3, w4 = _choose_walking_tones(chord, next_chord, prefer_flats=prefer_flats)
+        # Classic Charleston / syncopated swing RH comping
+        if span_dur == Fraction(4, 1):
+            rh = [
+                PianoEvent(rh_pitches, Fraction(3, 2)),
+                PianoEvent((), Fraction(1, 2)),
+                PianoEvent(rh_pitches, Fraction(1, 2)),
+                PianoEvent((), Fraction(3, 2)),
+            ]
+            lh = [
+                PianoEvent((w1,), Fraction(1, 1)),
+                PianoEvent((w2,), Fraction(1, 1)),
+                PianoEvent((w3,), Fraction(1, 1)),
+                PianoEvent((w4,), Fraction(1, 1)),
+            ]
+        elif span_dur == Fraction(3, 1):
+            rh = [
+                PianoEvent(rh_pitches, Fraction(3, 2)),
+                PianoEvent(rh_pitches, Fraction(1, 2)),
+                PianoEvent((), Fraction(1, 1)),
+            ]
+            lh = [
+                PianoEvent((w1,), Fraction(1, 1)),
+                PianoEvent((w2,), Fraction(1, 1)),
+                PianoEvent((w4,), Fraction(1, 1)),
+            ]
+        elif span_dur == Fraction(2, 1):
+            rh = [
+                PianoEvent(rh_pitches, Fraction(3, 2)),
+                PianoEvent((), Fraction(1, 2)),
+            ]
+            lh = [
+                PianoEvent((w1,), Fraction(1, 1)),
+                PianoEvent((w4,), Fraction(1, 1)),
+            ]
+        else:
+            rh = [PianoEvent(rh_pitches, span_dur)]
+            lh = [PianoEvent((w1,), span_dur)]
+        return (rh, lh)
+
+    if style == "bossa":
+        # Authentic Bossa Nova: LH dotted-quarter + eighth root-fifth pulse, RH syncopated clave comping
+        if span_dur == Fraction(4, 1):
+            rh = [
+                PianoEvent(rh_pitches, Fraction(1, 1)),
+                PianoEvent((), Fraction(1, 2)),
+                PianoEvent(rh_pitches, Fraction(1, 1)),
+                PianoEvent((), Fraction(1, 2)),
+                PianoEvent(rh_pitches, Fraction(1, 1)),
+            ]
+            lh = [
+                PianoEvent((root_p,), Fraction(3, 2)),
+                PianoEvent((fifth_p,), Fraction(1, 2)),
+                PianoEvent((fifth_p,), Fraction(3, 2)),
+                PianoEvent((root_p,), Fraction(1, 2)),
+            ]
+        elif span_dur == Fraction(3, 1):
+            rh = [
+                PianoEvent(rh_pitches, Fraction(1, 1)),
+                PianoEvent((), Fraction(1, 2)),
+                PianoEvent(rh_pitches, Fraction(1, 1)),
+                PianoEvent((), Fraction(1, 2)),
+            ]
+            lh = [
+                PianoEvent((root_p,), Fraction(3, 2)),
+                PianoEvent((fifth_p,), Fraction(1, 2)),
+                PianoEvent((fifth_p,), Fraction(1, 1)),
+            ]
+        elif span_dur == Fraction(2, 1):
+            rh = [
+                PianoEvent(rh_pitches, Fraction(1, 1)),
+                PianoEvent((), Fraction(1, 2)),
+                PianoEvent(rh_pitches, Fraction(1, 2)),
+            ]
+            lh = [
+                PianoEvent((root_p,), Fraction(3, 2)),
+                PianoEvent((fifth_p,), Fraction(1, 2)),
+            ]
+        else:
+            rh = [PianoEvent(rh_pitches, span_dur)]
+            lh = [PianoEvent((root_p,), span_dur)]
         return (rh, lh)
 
     if style == "arpeggio":
@@ -277,6 +415,8 @@ def generate_piano_accompaniment(
     prev_rh_midis: list[int] | None = None
     measures_out: list[PianoMeasure] = []
 
+    # Pre-compute measure chord spans so jazz walking bass can look ahead to the next chord
+    measure_plans: list[tuple[KeyInfo, Fraction, list[tuple[Fraction, ParsedChord | None]], bool]] = []
     for measure in score.measures:
         if measure.key:
             current_key = parse_key(measure.key)
@@ -287,33 +427,49 @@ def generate_piano_accompaniment(
             m_len = sum((parse_duration(n.duration) for n in measure.notes), Fraction(0, 1))
             if m_len <= 0:
                 m_len = current_ts.quarter_capacity
-            # Keep pickup accompaniment silent unless chords are explicitly given in pickup
             if not measure.chords:
-                measures_out.append(
-                    PianoMeasure(
-                        rh=[PianoEvent((), m_len)],
-                        lh=[PianoEvent((), m_len)],
-                    )
-                )
+                measure_plans.append((current_key, m_len, [], True))
                 continue
         else:
             m_len = current_ts.quarter_capacity
 
         spans, carry_chord = _measure_chord_spans(measure, m_len, carry_chord)
+        measure_plans.append((current_key, m_len, spans, False))
+
+    # Flatten chord sequence for lookahead
+    flat_chords: list[ParsedChord | None] = []
+    for _, _, spans, is_silent_pickup in measure_plans:
+        if not is_silent_pickup:
+            for _, ch in spans:
+                flat_chords.append(ch)
+
+    span_global_idx = 0
+    for key_for_bar, m_len, spans, is_silent_pickup in measure_plans:
+        if is_silent_pickup:
+            measures_out.append(
+                PianoMeasure(
+                    rh=[PianoEvent((), m_len)],
+                    lh=[PianoEvent((), m_len)],
+                )
+            )
+            continue
+
         rh_all: list[PianoEvent] = []
         lh_all: list[PianoEvent] = []
 
         for span_dur, chord in spans:
+            next_ch = flat_chords[span_global_idx + 1] if (span_global_idx + 1) < len(flat_chords) else None
+            span_global_idx += 1
             if chord is None or chord.is_no_chord:
                 rh_ev, lh_ev = _render_span_events(
-                    span_dur, None, (), current_key.prefer_flats, style
+                    span_dur, None, (), key_for_bar.prefer_flats, style, next_chord=next_ch
                 )
             else:
                 prev_rh_midis, rh_pitches = _choose_rh_voicing(
-                    chord, prev_rh_midis, prefer_flats=current_key.prefer_flats
+                    chord, prev_rh_midis, prefer_flats=key_for_bar.prefer_flats, style=style
                 )
                 rh_ev, lh_ev = _render_span_events(
-                    span_dur, chord, rh_pitches, current_key.prefer_flats, style
+                    span_dur, chord, rh_pitches, key_for_bar.prefer_flats, style, next_chord=next_ch
                 )
             rh_all.extend(rh_ev)
             lh_all.extend(lh_ev)
