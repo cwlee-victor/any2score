@@ -15,9 +15,11 @@ When asked to transcribe a song or URL/image/PDF into sheet music, read and foll
 - `src/any2score/schema.py` — Pydantic LeadSheet IR (`ScoreSpec`, `MeasureSpec`, `NoteEvent`, `ChordEvent`)
 - `src/any2score/theory.py` — Rational beat math (`Fraction`), pitch/key/meter/chord parsing, Jianpu degree mapping
 - `src/any2score/validator.py` — Strict rhythm, chord, pitch, and tie validation
-- `src/any2score/html_renderer.py` — Self-contained interactive HTML5 sheet music renderer (Vector SVG, live Transpose, Web Audio playback, client-side PDF & MusicXML/MSCZ export)
+- `src/any2score/html_renderer.py` — Self-contained interactive HTML5 sheet music renderer (Vector SVG with mid-score key/meter changes, live Transpose & Octave, A–B Loop, Swing, Guitar Chord Diagrams, Web Audio playback, client-side PDF & MusicXML/MSCZ export)
+- `src/any2score/library.py` — Searchable local Songbook Hub (`out/index.html`) generator
 - `src/any2score/compiler.py` — Deterministic LeadSheet IR -> MusicXML 4.0 compiler
 - `src/any2score/piano_arranger.py` — Voice-led piano accompaniment generator (`ballad`, `arpeggio`, `block`)
 - `src/any2score/musescore.py` — MuseScore 4 CLI batch exporter (`.mscz`, `.pdf`, `.png`, `.mid`, `.mp3`)
-- `src/any2score/sources/` — Web chord chart extractors + deterministic text Jianpu parser + Jianpu image/PDF ingestion
-- `src/any2score/llm/` & `src/any2score/agent.py` — Multi-provider LLM agent (`gemini`, `openai`, `openai-compatible`, `anthropic`) with validation repair loop
+- `src/any2score/sources/` — Web chord extractors, Compact Jianpu DSL + image/PDF/webpage scraper, Spotify/YouTube metadata resolvers, and Phase 2 Audio-to-Melody YIN transcription (`audio.py`)
+- `src/any2score/harnesses/` — Pluggable Agent Harness adapters (`pi` default with `direct` API/self-hosted fallback, `claude-code`, `codex`, `antigravity`, `custom`) + zero-dependency Stdio MCP Server (`any2score mcp`)
+- `src/any2score/llm/` & `src/any2score/agent.py` — Multi-provider LLM client (`gemini`, `openai`, `openai-compatible`, `anthropic`) with JSON & Compact Jianpu validation repair loops

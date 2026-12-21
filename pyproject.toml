@@ -12,6 +12,7 @@ dependencies = [
     "beautifulsoup4>=4.12.3",
     "google-genai>=1.0.0",
     "httpx>=0.27.2",
+    "numpy>=2.0.0",
     "openai>=1.50.0",
     "pillow>=10.4.0",
     "pydantic>=2.9.0",
@@ -23,6 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.39.0"]
+audio-ml = ["yt-dlp>=2024.10.0"]
 dev = [
     "pytest>=8.3.0",
     "ruff>=0.7.0",

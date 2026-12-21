@@ -107,3 +107,65 @@ def build_repair_prompt(
         f"Previous JSON:\n```json\n{previous_json}\n```\n\n"
         "Return ONLY the corrected, complete JSON object conforming to `ScoreSpec`."
     )
+
+
+COMPACT_JIANPU_SYSTEM_PROMPT = """\
+You are an expert music transcriber for `any2score`.
+To save ~85% output tokens, output the song in **Compact Jianpu DSL** (NOT JSON).
+The deterministic `any2score` parser will compile your Jianpu DSL directly into MusicXML & MuseScore.
+
+COMPACT JIANPU DSL SYNTAX:
+- Metadata headers at top:
+  Title: <Song Title>
+  Subtitle: <Artist / Note>
+  Composer: <Composer>
+  Lyricist: <Lyricist>
+  Key: 1=C          (or 1=G, 1=Bb, 1=Am, etc.)
+  Time: 4/4         (or 3/4, 6/8, 2/4)
+  Tempo: 80
+- Sections on their own line: `[Intro]`, `[Verse 1]`, `[Pre-Chorus]`, `[Chorus]`, `[Outro]`
+- Measures separated by `|` (use `|:` repeat start, `:|` repeat end, `||` final/double bar).
+- Notes: `1..7` (scale degrees), `0` (rest), `x` (rhythmic slash beat when melody is absent).
+  - Accidentals prefix: `#4`, `b7`.
+  - Octave dots: `'` = +1 octave (`1'`), `,` = -1 octave (`5,`).
+  - Durations (base = 1 quarter beat):
+    - `-` adds +1 beat (`5 -` = 2 beats, `5 - - -` = 4 beats).
+    - `/` halves duration (`5/` = 0.5 eighth, `5//` = 0.25 sixteenth).
+    - `.` dotted 1.5x (`5.` = 1.5, `5/.` = 0.75).
+    - `3(2 3 2)` = triplet (3 eighth notes = 1 beat).
+    - `~` tie across adjacent identical pitches (`5 ~ | 5`).
+- Inline chords & directives in `[...]`:
+  - Chords: `[C]`, `[G/B]`, `[Am7]`, `[Fmaj7]`, `[Dm7]`, `[G7sus4]`, `[Bb]`, `[N.C.]`
+  - Directives: `[Key: Db]`, `[Time: 2/4]`, `[Segno]`, `[1.]`, `[2.]`, `[D.S. al 3.]`, `[rit.]`, `[Cue: Interlude]`
+- Aligned lyrics directly below each music line:
+  - `L: 好 _ 一 朵 美 麗 的 茉 莉 花` (or `L1:` and `L2:` for two verses; `_` skips melisma note).
+- CRITICAL: Every non-pickup measure MUST sum to exact time-signature beats (`4` in 4/4, `3` in 3/4 or 6/8, `2` in 2/4).
+- Output ONLY the Compact Jianpu DSL text (no prose explanation).
+"""
+
+
+def build_compact_jianpu_prompt(
+    bundle: SourceBundle,
+    user_instructions: str | None = None,
+    prefer_melody: bool = True,
+) -> str:
+    """Build a token-efficient user prompt asking the LLM for Compact Jianpu DSL."""
+    lines = [
+        "Convert the following source(s) into valid **Compact Jianpu DSL**.",
+        "- Include exact chords, aligned lyrics, sections, and accurate melody (or `x` slash beats if melody is absent and unknown)."
+        if prefer_melody
+        else "- Use `x` slash rhythm beats with exact chords and aligned lyrics.",
+    ]
+    if user_instructions:
+        lines.append(f"- Additional instructions: {user_instructions}")
+    lines.extend(["", "---", bundle.to_markdown_summary(), "---"])
+    return "\n".join(lines)
+
+
+def build_compact_jianpu_repair_prompt(previous_dsl: str, error_report: str) -> str:
+    return (
+        "Your previous Compact Jianpu DSL failed parsing or beat validation. Fix EVERY error below:\n\n"
+        f"{error_report}\n\n"
+        f"Previous DSL:\n```text\n{previous_dsl}\n```\n\n"
+        "Return ONLY the corrected Compact Jianpu DSL."
+    )

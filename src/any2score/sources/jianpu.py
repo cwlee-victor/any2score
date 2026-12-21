@@ -31,26 +31,36 @@ _HEADER_RE = re.compile(
 )
 
 _JIANPU_KEY_SHORT_RE = re.compile(r"^\s*1\s*=\s*([A-G][#b♯♭]?m?)\s*(.*)$", flags=re.IGNORECASE)
-_LYRIC_LINE_RE = re.compile(r"^\s*(?:L|Lyric|Lyrics|詞|歌詞)\s*[:：]\s*(.+)$", flags=re.IGNORECASE)
+_LYRIC_LINE_RE = re.compile(r"^\s*(?:L(\d)?|Lyric|Lyrics|詞|歌詞)\s*[:：]\s*(.+)$", flags=re.IGNORECASE)
 _SECTION_LINE_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*$")
 
 
 @dataclass(slots=True)
 class _ParsedEvent:
-    pitch_str: str | None  # None => rest
+    pitch_str: str | None  # None => rest, "slash" => rhythmic slash
     duration: Fraction
     tie_start: bool = False
     tie_stop: bool = False
     slur_start: bool = False
     slur_stop: bool = False
     inline_lyric: str | None = None
+    inline_lyrics: list[str] | None = None
 
 
 @dataclass(slots=True)
 class _ParsedMeasureDraft:
     section: str | None = None
+    key_change: str | None = None
+    time_change: str | None = None
+    tempo_change: int | None = None
     repeat_start: bool = False
     repeat_end: bool = False
+    ending: int | None = None
+    segno: bool = False
+    ds_text: str | None = None
+    cue: str | None = None
+    rit: bool = False
+    system_break: bool = False
     barline: str = "normal"
     chords: list[tuple[Fraction, str]] | None = None
     events: list[_ParsedEvent] | None = None
@@ -131,8 +141,8 @@ def _tokenize_measure_body(body: str) -> list[str]:
             tokens.append("-")
             i += 1
             continue
-        # Note token: optional #/b + digit 0-7 + modifiers (', ,, ^, v, /, ., ~)
-        m = re.match(r"([#b♯♭]?[0-7]['\",^v˙/._]*)", body[i:])
+        # Note token: optional #/b + digit 0-7 OR slash 'x' + modifiers (', ,, ^, v, /, ., ~)
+        m = re.match(r"((?:[#b♯♭]?[0-7]|[xX])['\",^v˙/._]*)", body[i:])
         if m and m.group(1):
             tokens.append(m.group(1))
             i += len(m.group(1))
@@ -148,18 +158,15 @@ def _parse_single_jianpu_note(
     scale_factor: Fraction,
     base_octave: int | None,
 ) -> tuple[str | None, Fraction]:
-    """Parse one Jianpu note token like '5', '#4/', \"1'.\", '6,/'. Returns (pitch_str|None, dur)."""
+    """Parse one Jianpu note token like '5', '#4/', \"1'.\", '6,/', or slash 'x/'."""
     cleaned = normalize_accidentals(token)
-    m = re.fullmatch(r"([#b])?([0-7])(.*)", cleaned)
+    m = re.fullmatch(r"([#b])?([0-7xX])(.*)", cleaned)
     if not m:
         raise ValueError(f"Invalid Jianpu note token: '{token}'")
     acc_s, deg_s, mods = m.group(1) or "", m.group(2), m.group(3)
-    degree = int(deg_s)
-    accidental = 1 if acc_s == "#" else (-1 if acc_s == "b" else 0)
-
-    octave_shift = 0
     slashes = 0
     dots = 0
+    octave_shift = 0
     for ch in mods:
         if ch in {"'", "^", "˙"}:
             octave_shift += 1
@@ -176,6 +183,11 @@ def _parse_single_jianpu_note(
     elif dots == 2:
         dur = dur * Fraction(7, 4)
 
+    if deg_s.lower() == "x":
+        return ("slash", dur)
+
+    degree = int(deg_s)
+    accidental = 1 if acc_s == "#" else (-1 if acc_s == "b" else 0)
     if degree == 0:
         return (None, dur)
 
@@ -211,6 +223,7 @@ def parse_jianpu_text(
     composer: str | None = None
     lyricist: str | None = None
     key_str = "C"
+    active_key_info: KeyInfo | None = None
     time_str = "4/4"
     tempo = 80
     capo: int | None = None
@@ -277,10 +290,11 @@ def parse_jianpu_text(
             pending_section = sm.group(1).strip()
             continue
 
-        # Lyric line aligning to the preceding music line's measures
+        # Lyric line aligning to the preceding music line's measures (supports L:, L1:, L2:)
         lm = _LYRIC_LINE_RE.match(s)
         if lm:
-            lyric_tokens = _tokenize_lyrics(lm.group(1))
+            verse_num = int(lm.group(1)) if lm.group(1) else 1
+            lyric_tokens = _tokenize_lyrics(lm.group(2))
             tok_idx = 0
             for draft in last_music_line_drafts:
                 if not draft.events:
@@ -291,14 +305,19 @@ def parse_jianpu_text(
                     if tok_idx < len(lyric_tokens):
                         tok = lyric_tokens[tok_idx]
                         tok_idx += 1
-                        if tok != "_":
+                        if verse_num == 1 and ev.inline_lyrics is None:
                             ev.inline_lyric = tok
                         else:
-                            ev.inline_lyric = "_"
+                            if ev.inline_lyrics is None:
+                                ev.inline_lyrics = [ev.inline_lyric or ""]
+                                ev.inline_lyric = None
+                            while len(ev.inline_lyrics) < verse_num:
+                                ev.inline_lyrics.append("")
+                            ev.inline_lyrics[verse_num - 1] = tok
             continue
 
         # Music line containing Jianpu measures separated by barlines
-        key_info = parse_key(key_str)
+        key_info = active_key_info if active_key_info is not None else parse_key(key_str)
 
         # Split preserving repeat barlines (`|:`, `:|`, `||`, `|`)
         raw_line_norm = s.replace("‖", "||")
@@ -337,6 +356,15 @@ def parse_jianpu_text(
             cursor = Fraction(0, 1)
             pending_tie_in_bar = pending_tie_across_bar
             pending_tie_across_bar = False
+            bar_key_change: str | None = None
+            bar_time_change: str | None = None
+            bar_tempo_change: int | None = None
+            bar_ending: int | None = None
+            bar_segno = False
+            bar_ds_text: str | None = None
+            bar_cue: str | None = None
+            bar_rit = False
+            bar_sys_break = False
 
             for tok in tokens:
                 if tok == "(":
@@ -352,10 +380,46 @@ def parse_jianpu_text(
                     continue
                 if tok.startswith("[") and tok.endswith("]"):
                     sym = tok[1:-1].strip()
-                    if sym:
-                        # Validate chord right away (raises clean error if malformed)
-                        canonical = parse_chord(sym).canonical
-                        chords_in_bar.append((cursor, canonical))
+                    if not sym:
+                        continue
+                    low_sym = sym.lower()
+                    # Inline bar directives for Compact Jianpu DSL
+                    if low_sym.startswith("key:"):
+                        raw_k = normalize_accidentals(re.sub(r"^1\s*=\s*", "", sym.split(":", 1)[1].strip()))
+                        key_info = parse_key(raw_k)
+                        active_key_info = key_info
+                        bar_key_change = key_info.canonical
+                        continue
+                    if low_sym.startswith("time:"):
+                        bar_time_change = parse_time_signature(sym.split(":", 1)[1].strip()).canonical
+                        continue
+                    if low_sym.startswith(("tempo:", "bpm:")):
+                        m_bpm = re.search(r"\d+", sym)
+                        if m_bpm:
+                            bar_tempo_change = int(m_bpm.group(0))
+                        continue
+                    if low_sym == "segno":
+                        bar_segno = True
+                        continue
+                    if low_sym in {"rit", "rit."}:
+                        bar_rit = True
+                        continue
+                    if low_sym == "break":
+                        bar_sys_break = True
+                        continue
+                    if low_sym.startswith("cue:"):
+                        bar_cue = sym.split(":", 1)[1].strip()
+                        continue
+                    if low_sym.startswith(("d.s.", "d.c.")):
+                        bar_ds_text = sym
+                        continue
+                    m_end = re.fullmatch(r"([1-4])\.", sym)
+                    if m_end:
+                        bar_ending = int(m_end.group(1))
+                        continue
+                    # Otherwise treat as a chord symbol
+                    canonical = parse_chord(sym).canonical
+                    chords_in_bar.append((cursor, canonical))
                     continue
                 if tok.startswith("{") and tok.endswith("}"):
                     lyr = tok[1:-1].strip()
@@ -391,7 +455,16 @@ def parse_jianpu_text(
 
             draft = _ParsedMeasureDraft(
                 section=pending_section,
+                key_change=bar_key_change,
+                time_change=bar_time_change,
+                tempo_change=bar_tempo_change,
                 repeat_start=next_repeat_start,
+                ending=bar_ending,
+                segno=bar_segno,
+                ds_text=bar_ds_text,
+                cue=bar_cue,
+                rit=bar_rit,
+                system_break=bar_sys_break,
                 chords=chords_in_bar,
                 events=events_in_bar,
             )
@@ -412,6 +485,7 @@ def parse_jianpu_text(
 
     # Convert drafts into MeasureSpec list (auto-detect pickup on measure 0 if shorter than capacity)
     ir_measures: list[MeasureSpec] = []
+    has_pitched_melody = False
     for m_idx, draft in enumerate(measures_drafts):
         events = draft.events or []
         total_dur = sum((ev.duration for ev in events), Fraction(0, 1))
@@ -419,6 +493,8 @@ def parse_jianpu_text(
 
         ir_notes: list[NoteEvent] = []
         for ev in events:
+            if ev.pitch_str is not None and ev.pitch_str != "slash":
+                has_pitched_melody = True
             tie_state: str | None = None
             if ev.tie_start and ev.tie_stop:
                 tie_state = "continue"
@@ -431,6 +507,7 @@ def parse_jianpu_text(
                     pitch=ev.pitch_str if ev.pitch_str is not None else "rest",
                     duration=_format_fraction_for_ir(ev.duration),
                     lyric=ev.inline_lyric,
+                    lyrics=ev.inline_lyrics,
                     tie=tie_state,  # type: ignore[arg-type]
                 )
             )
@@ -447,8 +524,17 @@ def parse_jianpu_text(
             MeasureSpec(
                 section=draft.section,
                 pickup=is_pickup,
+                key=draft.key_change,
+                time_signature=draft.time_change,
+                tempo=draft.tempo_change,
                 repeat_start=draft.repeat_start,
                 repeat_end=draft.repeat_end,
+                ending=draft.ending,
+                segno=draft.segno,
+                ds_text=draft.ds_text,
+                cue=draft.cue,
+                rit=draft.rit,
+                system_break=draft.system_break,
                 barline=draft.barline,  # type: ignore[arg-type]
                 chords=ir_chords,
                 notes=ir_notes,
@@ -464,7 +550,7 @@ def parse_jianpu_text(
         time_signature=ts_info.canonical,
         tempo=tempo,
         capo=capo,
-        melody_mode="melody",
+        melody_mode="melody" if has_pitched_melody else "slash_chords",
         measures=ir_measures,
     )
 

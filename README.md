@@ -1,85 +1,101 @@
 # any2score
 
-將網上的 **Chord 譜**（Ultimate Guitar、91譜、Chord4、U-FRET、ChordPro、純文字和弦譜）與 **簡譜**（文字簡譜、圖片簡譜、PDF 簡譜），透過 **Web / Media → LLM Agent → LeadSheet IR → MusicXML 4.0 → MuseScore 4** 管線，轉換為帶有 **主旋律（Melody）＋ 和弦名（Chord Symbols）＋ 歌詞（Lyrics）** 的五線譜（`.mscz` / `.musicxml` / `.pdf` / `.png` / `.mid`）。
+將網上的 **Chord 譜**（Ultimate Guitar、91譜、Chord4、Polygon、U-FRET、J-Total、ChordPro）、**簡譜**（文字簡譜、圖片／PDF 簡譜、EveryonePiano／pu13／jianpu.cn／EasyPiano.hk 網頁自動抽圖）與 **音頻**（`.wav` / `.mp3` / `.m4a` / YouTube），透過 **Web / Media / Audio → Pluggable Agent Harness → LeadSheet IR → Interactive HTML5 + MusicXML 4.0 + MuseScore 4** 管線，轉換為帶有 **主旋律（Melody）＋ 和弦名（Chord Symbols）＋ 歌詞（Lyrics）** 的互動樂譜與 MuseScore 檔案。
 
-## 特色
+## 核心特色
 
-- **互動式 HTML 樂譜為第一成品（零外部依賴、離線可用）**：
-  - 內建高解析向量五線譜（可一鍵隱藏五線譜切換純簡譜／和弦譜）、歌詞開關、簡譜／`C D E` 標記切換。
-  - **固定 Base Key ＋ 即時 Transpose（−6..+6 半音）**：不綁定特定版本，移調即時同步更新五線譜調號、音符、和弦、音名、試聽音頻與匯出檔。
-  - **精準 Web Audio 鋼琴試聽**：點擊任意小節播放，支援速度滑桿、主旋律／和弦／節拍器開關，弱起小節與正拍無縫銜接不重疊。
-  - **一鍵下載**：直接產生多頁 A4 **PDF**、依目前移調匯出 **MuseScore (`.musicxml`)**，以及下載原生 **`.mscz`**。
-- **雙模式驅動**：
-  1. **Antigravity 原生模式（免 API Key）**：內建 `.agents/skills/any2score/SKILL.md` 與 `AGENTS.md`，直接在 Antigravity（例如 Gemini Neon）對話中貼網址、圖片或歌譜文字即可自動擷取、轉錄、驗證、編譯並視覺檢查 MuseScore 成品。
-  2. **獨立 CLI Agent 模式**：支援多 LLM Provider（預設 **Gemini** 原生多模態讀圖，透過 `.env` 或 `--provider` 切換 OpenAI / OpenAI-compatible / Anthropic），內建「驗證 → 錯誤回饋 → 自動修復」迴圈。
-- **兩種五線譜編制可切換**：
-  - `lead-sheet`（預設）：單行高音譜表，包含主旋律、上方和弦名、下方歌詞（支援繁體／簡體中文與英文音節連字號）。
-  - `piano-vocal`：人聲主旋律＋歌詞＋和弦名，加上自動聲部導引（voice-led）的雙手鋼琴伴奏大譜表（支援 `ballad` / `arpeggio` / `block` 三種織體）。
-- **簡譜確定性解析器**：純文字簡譜（含和弦與對齊歌詞）可直接確定性編譯為 MusicXML 與 MuseScore 檔，零 LLM 幻覺；簡譜圖片與 PDF（自動 200 DPI 轉圖）由多模態模型辨識。
-- **多來源融合**：支援一次輸入多個來源（例如網頁 Chord 譜＋簡譜圖片），合併成單一完整五線譜。
-- **整曲移調**：`build --transpose <半音數>` 一鍵同步移調調號、旋律音高與和弦級數。
+- **互動式 HTML5 樂譜為第一成品（零外部 CDN、離線可用）**
+  - 高解析向量五線譜（含**曲中轉調調號繪製與換拍記號**），可一鍵切換五線譜、歌詞、簡譜／`C D E` 標記與**吉他和弦指法圖**。
+  - **固定 Base Key ＋ 即時 Transpose（−6..+6）＋ Octave（−2..+2 八度）**：五線譜、和弦、指法圖、音頻試聽、PDF 與 MusicXML 全部同步更新。
+  - **極簡置頂 Web Audio 鋼琴播放器**：單行 Sticky 控制列、**A–B 段落循環練習（Loop）**、**Swing 爵士搖擺開關**、智慧跟隨開關與 `Space`/`Esc` 快捷鍵，弱起小節與正拍嚴格無縫銜接。
+  - **一鍵下載**：直接生成多頁 A4 **PDF**、匯出即時移調後的 **MuseScore (`.musicxml`)** 與內嵌原生 **`.mscz`**。
+  - **本地歌本總覽頁（`any2score library`）**：自動掃描 `out/` 生成可搜尋、篩選的個人歌本首頁 `out/index.html`。
+- **多 Agent Harness 統一介面（預設 Pi Agent，可自由串接任意 Harness）**
+  - **預設 `pi`（Pi Coding Agent）**：裝有 `pi` 時直連 Pi Agent；若未安裝任何外部 Harness 而只填了自有 LLM API Key（Gemini / OpenAI / Anthropic）或自託管模型（Ollama / vLLM / LM Studio 的 `OPENAI_BASE_URL`），自動平滑回退到內建 `direct` 引擎直接跑。
+  - **一鍵支援外部 Harness**：支援 **`claude-code`**、**`codex`**、**`antigravity`** 與任意 **`custom`** 命令模板。
+  - **內建標準 Stdio MCP Server（`any2score mcp`）**：零額外依賴，讓 Claude Code、Antigravity、Codex、Pi、Cursor 等任何 MCP Client 原生呼叫 `fetch / parse-jianpu / transcribe-audio / validate / build / library / schema`。
+- **Phase 2 音頻轉主旋律管線（Audio → Melody）**
+  - 內建 FFT 加速 YIN 基頻追蹤、節拍與調性偵測、小節量化（支援 `.wav`、透過 `ffmpeg` 或 macOS `afconvert` 讀取 `.mp3`/`.m4a`，並自動整合選配的 `yt-dlp` 與 `demucs` 人聲分離），可與網頁和弦譜進行多來源融合。
+- **省 85% Token 的 Compact Jianpu DSL**
+  - `generate --compact` 讓模型輸出極簡文字簡譜（含轉調、換拍、雙行歌詞、反覆與房號、Slash 節奏），再由本地確定性編譯成 `ScoreSpec` JSON。
 
 ## 環境需求與安裝
 
 - Python 3.11+（建議使用 [`uv`](https://docs.astral.sh/uv/)）
-- [MuseScore 4](https://musescore.org/)（macOS 會自動偵測 `/Applications/MuseScore 4.app/Contents/MacOS/mscore`，亦可用 `.env` 的 `MUSESCORE_BIN` 指定）
+- [MuseScore 4](https://musescore.org/)（自動偵測本機執行檔，亦可於 `.env` 指定 `MUSESCORE_BIN`）
+- 選配音訊增強：`brew install ffmpeg yt-dlp`（YouTube 抓音與跨平台解碼）、`demucs`（人聲分離）
 
 ```bash
 uv sync --extra dev
 uv run any2score doctor
+uv run any2score harness list
 ```
 
 ## 快速上手
 
-### 1. 直接在 Antigravity 中使用（零 API Key）
-在這個 repo 開啟 Antigravity，直接說：
-- 「幫我把 `https://...` 這份 chord 譜轉成 MuseScore 五線譜」
-- 「把 `work/song_jianpu.png` 這張簡譜圖片轉成五線譜，加上和弦跟歌詞，輸出 piano-vocal 鋼琴彈唱版」
-- 「把這個連結的和弦譜和這張簡譜融合，移調升 2 個半音」
+### 1. 直接由現有 AI Harness 驅動（Antigravity / Claude Code / Codex / Pi，零額外 API Key）
+- **Antigravity**：直接開啟本 repo（自動載入 `.agents/skills/any2score/SKILL.md` 與 `AGENTS.md`）。
+- **Claude Code**：自動讀取 `CLAUDE.md`，或執行 `uv run any2score harness config claude-code --write` 寫入 `.mcp.json` 掛載 MCP 工具。
+- **Codex / Pi / 其他 MCP Client**：執行 `uv run any2score harness config codex`（或 `pi` / `mcp`）取得設定，或直接執行 `uv run any2score mcp`。
 
-Antigravity 會自動載入 `.agents/skills/any2score/SKILL.md`，執行 `fetch → 讀取/轉錄 → validate → build --png --pdf → 視覺檢查樂譜圖片`。
-
-### 2. 簡譜文字直接編譯（確定性，免 LLM）
-```bash
-uv run any2score parse-jianpu examples/jasmine_flower.jianpu.txt -o work/jasmine.json
-uv run any2score build work/jasmine.json -o out/jasmine.mscz --pdf --png
-# 或輸出人聲＋鋼琴伴奏大譜表：
-uv run any2score build work/jasmine.json -o out/jasmine_pv.mscz --layout piano-vocal --piano-style arpeggio --pdf --png
-```
-
-### 3. 獨立 CLI LLM Agent 模式
-複製 `.env.example` 為 `.env` 並填入對應 API Key（例如 `GEMINI_API_KEY`）：
+### 2. CLI 端到端執行（預設 Pi Agent / 自有 API / 自託管 LLM / 外部 Harness）
 ```bash
 cp .env.example .env
-# 網頁 Chord 譜
-uv run any2score generate "https://tabs.ultimate-guitar.com/..." -o out/song.mscz --pdf --png
 
-# 簡譜圖片或 PDF（Gemini 原生多模態）
-uv run any2score generate path/to/jianpu.png -o out/song.mscz --layout piano-vocal --pdf --png
+# 預設走 Pi Agent（若未裝 pi 且已設定 API Key 或 OPENAI_BASE_URL，自動使用內建 direct 引擎）
+uv run any2score generate "https://..." -o out/song.html --pdf --png
 
-# 多來源融合（網頁 Chord 譜 ＋ 簡譜圖片）
-uv run any2score generate "https://..." path/to/jianpu.pdf -o out/song.mscz --pdf --png
+# 省 Token 模式（輸出 Compact Jianpu DSL）
+uv run any2score generate path/to/jianpu.png -o out/song.html --compact --pdf
 
-# 切換 OpenAI / Anthropic / OpenAI-compatible（如 OpenRouter / Ollama）
-uv run any2score generate input.txt -o out/song.mscz --provider openai --model gpt-4o
-uv run any2score generate input.txt -o out/song.mscz --provider openai-compatible --base-url http://localhost:11434/v1 --model qwen2.5
+# 切換自託管 LLM（Ollama / vLLM）
+uv run any2score generate input.txt -o out/song.html --harness direct --provider openai-compatible --base-url http://localhost:11434/v1 --model qwen2.5
+
+# 指定透過本機 Claude Code / Codex / 自訂 Harness 執行
+uv run any2score generate "https://..." -o out/song.html --harness claude-code
+uv run any2score generate "https://..." -o out/song.html --harness codex
+uv run any2score generate "https://..." -o out/song.html --harness custom --harness-cmd 'my-agent --prompt-file {prompt_file}'
+```
+
+### 3. 音頻抽旋律、簡譜直譯與歌本總覽
+```bash
+# 音頻直接轉五線譜主旋律草稿（支援 .wav / .mp3 / .m4a）
+uv run any2score transcribe-audio song.wav -o work/song.json --bpm 120 --key C
+uv run any2score build work/song.json -o out/song.html --pdf
+
+# 多來源融合：本機音檔 ＋ 網頁和弦譜
+uv run any2score fetch song.mp3 "https://chord4.com/..." -w work/fusion_song
+
+# 簡譜網頁自動抽全套譜圖（EveryonePiano / pu13 / jianpu.cn / EasyPiano.hk）
+uv run any2score fetch "https://tw.everyonepiano.com/Number-15604.html" -w work/song
+
+# 簡譜文字確定性直譯（0 Token）
+uv run any2score parse-jianpu examples/jasmine_flower.jianpu.txt -o work/jasmine.json
+uv run any2score build work/jasmine.json -o out/jasmine.html --pdf --png
+
+# 建立本地歌本總覽頁（out/index.html）
+uv run any2score library
 ```
 
 ## CLI 指令一覽
 
 | 指令 | 說明 |
 | :--- | :--- |
-| `any2score fetch <inputs...> -w <dir>` | 擷取網頁 Chord 譜／簡譜文字／簡譜圖或 PDF，整理成 Agent 專用工作包 |
-| `any2score parse-jianpu <file> -o <json>` | 確定性解析純文字簡譜為 LeadSheet IR JSON |
+| `any2score fetch <inputs...> -w <dir>` | 擷取網頁和弦譜、簡譜網頁／圖／PDF、Spotify／YouTube 或音檔，整理成工作包 |
+| `any2score transcribe-audio <file> -o <json>` | Phase 2：從音檔提取主旋律、速度與調性並量化為 LeadSheet IR |
+| `any2score parse-jianpu <file> -o <json>` | 確定性解析 Compact Jianpu DSL（含轉調、換拍、雙行歌詞與房號） |
 | `any2score validate <score.json>` | 嚴格驗證小節總拍數、和弦語法、音高與連結線配對 |
-| `any2score build <score.json> -o <out.mscz>` | 編譯 MusicXML 並呼叫 MuseScore 4 匯出 `.mscz` / `.pdf` / `.png` / `.mid` |
-| `any2score generate <inputs...> -o <out.mscz>` | 獨立端到端 LLM Agent 管線（含自動驗證修復迴圈） |
-| `any2score schema` | 輸出 `ScoreSpec` LeadSheet IR 的完整 JSON Schema |
-| `any2score doctor` | 檢查 Python、MuseScore 4 CLI 與 LLM 設定狀態 |
+| `any2score build <score.json> -o <out.html>` | 編譯互動式 HTML 樂譜＋MusicXML＋MuseScore 4（`.mscz` / `.pdf` / `.png` / `.mid`） |
+| `any2score generate <inputs...> -o <out.html>` | 透過選定 Harness（預設 `pi`）執行完整端到端管線與驗證修復迴圈 |
+| `any2score library` | 掃描 `out/*.html` 生成可搜尋的本地歌本首頁 `out/index.html` |
+| `any2score harness list \| config <target>` | 檢視已安裝 Harness 狀態並產出 Claude Code / Antigravity / Codex / Pi / MCP 設定 |
+| `any2score mcp` | 啟動標準 Stdio JSON-RPC 2.0 MCP Server |
+| `any2score schema [--compact]` | 輸出 LeadSheet IR JSON Schema 或 Compact Jianpu DSL 語法 |
+| `any2score doctor` | 檢查 Python、MuseScore 4、音訊工具、Harness 與 LLM 設定 |
 
 ## 開發與測試
 
 ```bash
-uv run pytest
+uv run pytest -v
 uv run ruff check src tests
 ```

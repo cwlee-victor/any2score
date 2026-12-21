@@ -14,7 +14,10 @@ from any2score.config import Settings
 from any2score.html_renderer import write_interactive_html
 from any2score.llm.client import LLMClient, create_llm_client
 from any2score.llm.prompts import (
+    COMPACT_JIANPU_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
+    build_compact_jianpu_prompt,
+    build_compact_jianpu_repair_prompt,
     build_repair_prompt,
     build_transcription_prompt,
 )
@@ -22,6 +25,7 @@ from any2score.musescore import ExportResult, export_with_musescore
 from any2score.piano_arranger import PianoStyle
 from any2score.schema import ScoreSpec
 from any2score.sources.ingest import ingest_sources
+from any2score.sources.jianpu import parse_jianpu_text
 from any2score.sources.models import SourceBundle
 from any2score.validator import ValidationResult, validate_score
 
@@ -52,15 +56,66 @@ def extract_json_object(raw_text: str) -> str:
     return text
 
 
+def extract_text_block(raw_text: str) -> str:
+    """Strip markdown code fences from Compact Jianpu DSL LLM output."""
+    text = raw_text.strip()
+    m = re.search(r"```(?:text|jianpu)?\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
+    return m.group(1).strip() if m else text
+
+
 def generate_score_with_agent(
     bundle: SourceBundle,
     client: LLMClient,
     user_instructions: str | None = None,
     prefer_melody: bool = True,
     max_retries: int = 3,
+    compact_jianpu: bool = False,
 ) -> tuple[ScoreSpec, ValidationResult, int]:
     """Run LLM generation + strict validation/self-repair loop until valid or retries exhausted."""
     image_paths = [Path(p) for p in bundle.all_image_paths]
+
+    if compact_jianpu:
+        prompt = build_compact_jianpu_prompt(
+            bundle=bundle,
+            user_instructions=user_instructions,
+            prefer_melody=prefer_melody,
+        )
+        raw_response = client.generate(
+            system_prompt=COMPACT_JIANPU_SYSTEM_PROMPT,
+            user_prompt=prompt,
+            image_paths=image_paths or None,
+            json_mode=False,
+        )
+        last_dsl = extract_text_block(raw_response)
+        for attempt in range(max_retries + 1):
+            error_report: str | None = None
+            score: ScoreSpec | None = None
+            validation: ValidationResult | None = None
+            try:
+                score = parse_jianpu_text(last_dsl, default_title=bundle.inferred_title or "Untitled")
+                validation = validate_score(score)
+                if validation.is_valid:
+                    return score, validation, attempt
+                error_report = validation.format_report()
+            except ValueError as exc:
+                error_report = f"Jianpu DSL parse error: {exc}"
+
+            if attempt == max_retries:
+                if score is not None and validation is not None:
+                    return score, validation, attempt
+                raise ValueError(
+                    f"LLM failed to produce valid Compact Jianpu DSL after {max_retries + 1} attempts.\n"
+                    f"Last error:\n{error_report}"
+                )
+            repair_prompt = build_compact_jianpu_repair_prompt(last_dsl, error_report or "Unknown error")
+            raw_repair = client.generate(
+                system_prompt=COMPACT_JIANPU_SYSTEM_PROMPT,
+                user_prompt=repair_prompt,
+                image_paths=image_paths or None,
+                json_mode=False,
+            )
+            last_dsl = extract_text_block(raw_repair)
+
     prompt = build_transcription_prompt(
         bundle=bundle,
         user_instructions=user_instructions,
@@ -134,6 +189,7 @@ def run_full_pipeline(
     max_retries: int = 3,
     force_llm: bool = False,
     skip_musescore: bool = False,
+    compact_jianpu: bool = False,
 ) -> AgentRunResult:
     """Run complete web/Jianpu -> LLM Agent -> MusicXML -> MuseScore pipeline."""
     bundle = ingest_sources(inputs=inputs, workdir=workdir)
@@ -168,6 +224,7 @@ def run_full_pipeline(
             user_instructions=user_instructions,
             prefer_melody=prefer_melody,
             max_retries=max_retries,
+            compact_jianpu=compact_jianpu,
         )
         used_llm = True
 

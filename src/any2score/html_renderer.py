@@ -196,12 +196,36 @@ def prepare_html_payload(
     bars_out: list[dict[str, Any]] = []
     next_num = 0 if (score.measures and score.measures[0].pickup) else 1
     current_ts = ts_info
+    current_key = base_key
 
     for m_idx, measure in enumerate(score.measures):
         m_num = measure.number if measure.number is not None else next_num
         next_num = m_num + 1
+
+        time_change: dict[str, int] | None = None
         if measure.time_signature:
-            current_ts = parse_time_signature(measure.time_signature)
+            new_ts = parse_time_signature(measure.time_signature)
+            if (new_ts.beats, new_ts.beat_type) != (current_ts.beats, current_ts.beat_type):
+                time_change = {"beats": new_ts.beats, "beatType": new_ts.beat_type}
+            current_ts = new_ts
+
+        key_change: dict[str, Any] | None = None
+        if measure.key:
+            new_key = parse_key(measure.key)
+            if new_key.canonical != current_key.canonical:
+                nk_step = new_key.tonic[0]
+                nk_alt = 1 if "#" in new_key.tonic else (-1 if "b" in new_key.tonic else 0)
+                nk_pc = (STEP_TO_SEMITONE[nk_step] + nk_alt) % 12
+                key_change = {
+                    "canonical": new_key.canonical,
+                    "tonic": new_key.tonic,
+                    "mode": new_key.mode,
+                    "fifths": new_key.fifths,
+                    "tonicLetterIdx": _LETTERS.index(nk_step),
+                    "tonicAlter": nk_alt,
+                    "tonicPc": nk_pc,
+                }
+            current_key = new_key
 
         chords_out = [
             {
@@ -267,6 +291,8 @@ def prepare_html_payload(
                 "capacity": float(current_ts.quarter_capacity),
                 "tsBeats": current_ts.beats,
                 "tsBeatType": current_ts.beat_type,
+                "keyChange": key_change,
+                "timeChange": time_change,
                 "section": measure.section,
                 "repeatStart": measure.repeat_start,
                 "repeatEnd": measure.repeat_end,
@@ -605,6 +631,62 @@ def render_interactive_html(
       font-weight: 600;
     }}
 
+    .loop-box {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }}
+    .loop-inp {{
+      width: 54px;
+      height: 22px;
+      padding: 0 4px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-align: center;
+    }}
+    .measure-hit.loop-in {{
+      fill: rgba(29, 78, 216, 0.05);
+    }}
+    .chord-diagrams-card {{
+      padding: 12px 16px;
+      display: none;
+    }}
+    .chord-diagrams-card.open {{
+      display: block;
+    }}
+    .chord-diagrams-grid {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+    }}
+    .chord-diag-item {{
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+      padding: 6px 8px 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 82px;
+    }}
+    .chord-diag-name {{
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--score-chord);
+      margin-bottom: 2px;
+    }}
     /* Chord summary card */
     .chord-summary {{
       padding: 12px 16px;
@@ -831,6 +913,19 @@ def render_interactive_html(
           <input id="chk-click" type="checkbox" />
           <span>Metronome</span>
         </label>
+        <label class="chk-plain" title="爵士三連音搖擺節奏（適合 Jazz / Swing 曲目）">
+          <input id="chk-swing" type="checkbox" />
+          <span>Swing</span>
+        </label>
+        <div class="loop-box" title="開啟 A–B 段落循環練習（設定起迄小節編號）">
+          <label class="chk-plain" style="color:var(--fg);font-weight:600;">
+            <input id="chk-loop" type="checkbox" />
+            <span>Loop</span>
+          </label>
+          <input id="inp-loop-a" class="loop-inp" type="number" min="0" value="1" aria-label="Loop start bar" />
+          <span>–</span>
+          <input id="inp-loop-b" class="loop-inp" type="number" min="1" value="8" aria-label="Loop end bar" />
+        </div>
       </div>
     </div>
 
@@ -879,6 +974,10 @@ def render_interactive_html(
             <input id="chk-lyrics" type="checkbox" checked />
             <span>歌詞</span>
           </label>
+          <label class="chk-pill" title="顯示本曲所有吉他和弦指法圖（隨即時移調自動更新）">
+            <input id="chk-diagrams" type="checkbox" />
+            <span>吉他指法</span>
+          </label>
           <div class="seg-group" role="group" aria-label="Note overlay">
             <button data-overlay="none" class="seg-btn">無標記</button>
             <button data-overlay="jianpu" class="seg-btn active">簡譜</button>
@@ -890,6 +989,9 @@ def render_interactive_html(
 
     <!-- Chord Progression Quick Reference -->
     <div id="chord-summary" class="no-print card chord-summary"></div>
+
+    <!-- Guitar Chord Diagrams Panel (toggled via 吉他指法) -->
+    <div id="chord-diagrams" class="no-print card chord-diagrams-card"></div>
 
     <!-- Main Sheet Music Surface -->
     <div id="score-surface" class="card score-surface">
@@ -1295,6 +1397,154 @@ def render_interactive_html(
       return x;
     }}
 
+    function transposedKeyFifthsForKeyObj(keyObj, deltaSemi) {{
+      const targetPc = ((keyObj.tonicPc + deltaSemi) % 12 + 12) % 12;
+      const table = keyObj.mode === "minor" ? MINOR_KEYS_BY_PC : MAJOR_KEYS_BY_PC;
+      return deltaSemi === 0 ? keyObj.fifths : table[targetPc].fifths;
+    }}
+
+    function drawKeySignatureChange(g, xStart, oldFifths, newFifths) {{
+      let x = xStart;
+      // Draw natural cancellations for old sharps/flats that disappear in new key
+      if (oldFifths > 0 && newFifths < oldFifths) {{
+        const keep = Math.max(0, newFifths);
+        for (let i = keep; i < oldFifths; i++) {{
+          drawNatural(g, x, stepToY(SHARP_STAFF_STEPS[i]), 0.80);
+          x += 8.5;
+        }}
+      }} else if (oldFifths < 0 && newFifths > oldFifths) {{
+        const keep = Math.max(0, -newFifths);
+        for (let i = keep; i < -oldFifths; i++) {{
+          drawNatural(g, x, stepToY(FLAT_STAFF_STEPS[i]), 0.80);
+          x += 8.5;
+        }}
+      }}
+      if (newFifths !== 0) {{
+        x = drawKeySignature(g, x, newFifths);
+      }}
+      return x;
+    }}
+
+    // Lightweight Guitar Chord Diagram Engine (open shapes + automatic E/A barre solver)
+    const GUITAR_OPEN = {{
+      "C": [-1,3,2,0,1,0], "Cmaj7": [-1,3,2,0,0,0], "C7": [-1,3,2,3,1,0], "Cadd9": [-1,3,2,0,3,0], "C6": [-1,3,2,2,1,0],
+      "D": [-1,-1,0,2,3,2], "Dm": [-1,-1,0,2,3,1], "D7": [-1,-1,0,2,1,2], "Dm7": [-1,-1,0,2,1,1], "Dmaj7": [-1,-1,0,2,2,2], "Dsus4": [-1,-1,0,2,3,3],
+      "E": [0,2,2,1,0,0], "Em": [0,2,2,0,0,0], "E7": [0,2,0,1,0,0], "Em7": [0,2,2,0,3,0], "Emaj7": [0,2,1,1,0,0],
+      "F": [1,3,3,2,1,1], "Fmaj7": [-1,-1,3,2,1,0], "Fm": [1,3,3,1,1,1], "Fm6": [1,3,0,1,1,1], "F7": [1,3,1,2,1,1],
+      "G": [3,2,0,0,0,3], "G7": [3,2,0,0,0,1], "G6": [3,2,0,0,0,0], "Gmaj7": [3,2,0,0,0,2], "Gsus4": [3,3,0,0,1,3], "G7sus4": [3,3,0,0,1,1],
+      "A": [-1,0,2,2,2,0], "Am": [-1,0,2,2,1,0], "A7": [-1,0,2,0,2,0], "Am7": [-1,0,2,0,1,0], "Amaj7": [-1,0,2,1,2,0], "Asus4": [-1,0,2,2,3,0],
+      "B7": [-1,2,1,2,0,2], "Bm": [-1,2,4,4,3,2], "Bm7": [-1,2,4,2,3,2], "Bm7b5": [-1,2,3,2,3,-1],
+      "C/G": [3,3,2,0,1,0], "C/E": [0,3,2,0,1,0], "G/B": [-1,2,0,0,3,3], "D/F#": [2,0,0,2,3,2], "F/G": [3,0,3,2,1,1]
+    }};
+
+    function resolveGuitarFrets(displayChord) {{
+      const norm = displayChord.replace(/♯/g, "#").replace(/♭/g, "b");
+      if (GUITAR_OPEN[norm]) return GUITAR_OPEN[norm];
+      const baseOnly = norm.split("/")[0];
+      if (GUITAR_OPEN[baseOnly]) return GUITAR_OPEN[baseOnly];
+      const m = /^([A-G])([#b]?)(.*)$/.exec(baseOnly);
+      if (!m) return null;
+      const pc = (NAT_SEMI[LETTERS.indexOf(m[1])] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + 12) % 12;
+      const q = m[3];
+      // E-shape (root on 6th string, E=4) vs A-shape (root on 5th string, A=9)
+      const eFret = (pc - 4 + 12) % 12;
+      const aFret = (pc - 9 + 12) % 12;
+      const useA = (aFret >= 1 && aFret <= 7 && (eFret === 0 || aFret < eFret));
+      if (useA) {{
+        const f = aFret;
+        if (q === "m") return [-1, f, f + 2, f + 2, f + 1, f];
+        if (q === "m7") return [-1, f, f + 2, f, f + 1, f];
+        if (q === "7") return [-1, f, f + 2, f, f + 2, f];
+        if (q === "maj7") return [-1, f, f + 2, f + 1, f + 2, f];
+        if (q === "sus4" || q === "7sus4") return [-1, f, f + 2, f + 2, f + 3, f];
+        if (q === "dim" || q === "dim7" || q === "m7b5") return [-1, f, f + 1, f + 2, f + 1, -1];
+        return [-1, f, f + 2, f + 2, f + 2, f];
+      }}
+      const f = eFret === 0 ? 12 : eFret;
+      if (q === "m") return [f, f + 2, f + 2, f, f, f];
+      if (q === "m7") return [f, f + 2, f, f, f, f];
+      if (q === "7") return [f, f + 2, f, f + 1, f, f];
+      if (q === "maj7") return [f, -1, f + 1, f + 1, f, -1];
+      if (q === "sus4" || q === "7sus4") return [f, f + 2, f + 2, f + 2, f, f];
+      if (q === "dim" || q === "dim7" || q === "m7b5") return [f, -1, f, f, f - 1, -1];
+      return [f, f + 2, f + 2, f + 1, f, f];
+    }}
+
+    function buildGuitarChordSvg(frets) {{
+      const played = frets.filter(f => f > 0);
+      const minFret = played.length ? Math.min(...played) : 1;
+      const maxFret = played.length ? Math.max(...played) : 4;
+      const startFret = maxFret <= 4 ? 1 : minFret;
+      const svg = el("svg", {{ viewBox: "0 0 86 74", width: 78, height: 68 }});
+      const x0 = 24, y0 = 16, strGap = 9.5, fretGap = 11.5;
+      // Nut or fret indicator
+      if (startFret === 1) {{
+        svg.appendChild(el("line", {{ x1: x0, y1: y0, x2: x0 + 5 * strGap, y2: y0, stroke: "#0f172a", "stroke-width": 2.6 }}));
+      }} else {{
+        svg.appendChild(el("text", {{ x: x0 - 4, y: y0 + 9, "text-anchor": "end", "font-size": 8.5, "font-weight": 700, fill: "#475569" }}, `${{startFret}}fr`));
+        svg.appendChild(el("line", {{ x1: x0, y1: y0, x2: x0 + 5 * strGap, y2: y0, stroke: "#94a3b8", "stroke-width": 1 }}));
+      }}
+      for (let r = 1; r <= 4; r++) {{
+        const y = y0 + r * fretGap;
+        svg.appendChild(el("line", {{ x1: x0, y1: y, x2: x0 + 5 * strGap, y2: y, stroke: "#cbd5e1", "stroke-width": 1 }}));
+      }}
+      for (let s = 0; s < 6; s++) {{
+        const x = x0 + s * strGap;
+        svg.appendChild(el("line", {{ x1: x, y1: y0, x2: x, y2: y0 + 4 * fretGap, stroke: "#64748b", "stroke-width": 1 }}));
+        const f = frets[s];
+        if (f < 0) {{
+          svg.appendChild(el("text", {{ x, y: y0 - 4, "text-anchor": "middle", "font-size": 9, fill: "#94a3b8", "font-weight": 700 }}, "×"));
+        }} else if (f === 0) {{
+          svg.appendChild(el("circle", {{ cx: x, cy: y0 - 7, r: 2.7, fill: "none", stroke: "#475569", "stroke-width": 1.1 }}));
+        }} else {{
+          const rel = f - startFret + 1;
+          if (rel >= 1 && rel <= 4) {{
+            svg.appendChild(el("circle", {{ cx: x, cy: y0 + (rel - 0.5) * fretGap, r: 3.4, fill: "#1d4ed8" }}));
+          }}
+        }}
+      }}
+      return svg;
+    }}
+
+    function renderChordDiagrams(trState) {{
+      const panel = document.getElementById("chord-diagrams");
+      const chk = document.getElementById("chk-diagrams");
+      if (!panel || !chk) return;
+      if (!chk.checked) {{
+        panel.classList.remove("open");
+        panel.innerHTML = "";
+        return;
+      }}
+      panel.classList.add("open");
+      const seen = new Set();
+      const uniqueChords = [];
+      SCORE.bars.forEach(b => {{
+        b.chords.forEach(ch => {{
+          const disp = transposeChord(ch.c, trState);
+          if (disp && disp !== "N.C." && !seen.has(disp)) {{
+            seen.add(disp);
+            uniqueChords.push(disp);
+          }}
+        }});
+      }});
+      panel.innerHTML = `<div class="chord-summary-head"><strong style="color:var(--fg)">吉他和弦指法圖（${{trState.keyLabel}} · 共 ${{uniqueChords.length}} 個和弦）</strong><span style="color:var(--muted)">標準調弦 E A D G B E</span></div>`;
+      const grid = document.createElement("div");
+      grid.className = "chord-diagrams-grid";
+      uniqueChords.forEach(sym => {{
+        const frets = resolveGuitarFrets(sym);
+        if (!frets) return;
+        const item = document.createElement("div");
+        item.className = "chord-diag-item";
+        const lbl = document.createElement("div");
+        lbl.className = "chord-diag-name";
+        lbl.textContent = sym;
+        item.appendChild(lbl);
+        item.appendChild(buildGuitarChordSvg(frets));
+        grid.appendChild(item);
+      }});
+      panel.appendChild(grid);
+    }}
+
     function drawTimeSig(g, x, beats, beatType) {{
       g.appendChild(el("text", {{
         x, y: STAFF_TOP + 17.5, "text-anchor": "middle",
@@ -1584,6 +1834,7 @@ def render_interactive_html(
           : `Base Key ${{prettyKeyName(SCORE.baseKey.tonic, SCORE.baseKey.mode)}} → Transposed ${{trState.deltaSemi > 0 ? "+" : ""}}${{trState.deltaSemi}} (${{trState.keyLabel}})`;
 
       renderChordSummary(trState);
+      renderChordDiagrams(trState);
 
       const msczBtn = document.getElementById("btn-mscz");
       if (msczBtn) {{
@@ -1592,7 +1843,14 @@ def render_interactive_html(
           : "下載原設定調性/八度的 .mscz（若要保留目前移調或八度設定，請按「MuseScore (.musicxml)」）";
       }}
 
+      // Track active key signature across systems (supports mid-score modulations!)
+      let runningFifths = trState.fifths;
+      const loopEnabled = document.getElementById("chk-loop") && document.getElementById("chk-loop").checked;
+      const loopA = document.getElementById("inp-loop-a") ? parseInt(document.getElementById("inp-loop-a").value, 10) : 1;
+      const loopB = document.getElementById("inp-loop-b") ? parseInt(document.getElementById("inp-loop-b").value, 10) : 9999;
+
       SCORE.systemGroups.forEach((group, sysIdx) => {{
+        const sysStartFifths = runningFifths;
         let hasL1 = false;
         let hasL2 = false;
         let hasCue = false;
@@ -1685,7 +1943,7 @@ def render_interactive_html(
             stroke: "var(--score-ink)", "stroke-width": 1.3
           }}));
           drawTrebleClef(svg, staffLeft + 21);
-          cursorX = drawKeySignature(svg, staffLeft + 44, trState.fifths);
+          cursorX = drawKeySignature(svg, staffLeft + 44, sysStartFifths);
           if (sysIdx === 0) {{
             cursorX += 8;
             drawTimeSig(svg, cursorX, SCORE.timeSignature.beats, SCORE.timeSignature.beatType);
@@ -1748,9 +2006,10 @@ def render_interactive_html(
           const isFirst = idx === 0;
 
           const hitTop = showStaff ? Math.min(44, STAFF_TOP - 28) : 28;
+          const inLoop = loopEnabled && bar.id >= Math.min(loopA, loopB) && bar.id <= Math.max(loopA, loopB);
           const hit = el("rect", {{
             x: x0 + 1, y: hitTop, width: Math.max(10, w - 2), height: Math.max(30, dynamicSysH - hitTop - 4),
-            rx: 5, class: "measure-hit"
+            rx: 5, class: inLoop ? "measure-hit loop-in" : "measure-hit"
           }});
           hit.addEventListener("click", () => startPlaybackFromBarIdx(bar.idx));
           svg.appendChild(hit);
@@ -1806,12 +2065,25 @@ def render_interactive_html(
           const innerRight = x1 - (bar.repeatEnd || bar.barline === "final" ? 16 : 10);
           if (bar.repeatStart) drawBarlineY(svg, x0, "repeatStart", barlineTop, barlineBot);
 
+          // Mid-score key signature modulation & time signature change inside measure
+          if (bar.keyChange) {{
+            const prevFifths = runningFifths;
+            runningFifths = transposedKeyFifthsForKeyObj(bar.keyChange, trState.deltaSemi);
+            if (showStaff) {{
+              innerLeft = drawKeySignatureChange(svg, innerLeft + 4, prevFifths, runningFifths) + 4;
+            }}
+          }}
+          if (bar.timeChange && showStaff) {{
+            drawTimeSig(svg, innerLeft + 8, bar.timeChange.beats, bar.timeChange.beatType);
+            innerLeft += 20;
+          }}
+
           if (bar.barline === "final") drawBarlineY(svg, x1, "final", barlineTop, barlineBot);
           else if (bar.repeatEnd) drawBarlineY(svg, x1, "repeatEnd", barlineTop, barlineBot);
           else if (bar.barline === "double") drawBarlineY(svg, x1, "double", barlineTop, barlineBot);
           else drawBarlineY(svg, x1, "single", barlineTop, barlineBot);
 
-          const activeAcc = baseSig.slice();
+          const activeAcc = keySigAlters(runningFifths);
           const barDur = Math.max(0.25, bar.beats);
           const usableW = Math.max(24, innerRight - innerLeft);
 
@@ -2440,16 +2712,27 @@ def render_interactive_html(
         }});
       }}
 
-      // Melody notes (strictly non-overlapping across pickup -> bar 1!)
+      // Melody notes (strictly non-overlapping across pickup -> bar 1! Optional Swing feel)
+      const wantSwing = Boolean(document.getElementById("chk-swing") && document.getElementById("chk-swing").checked && bar.tsBeatType === 4);
+      const swingOnset = (beatOff) => {{
+        if (!wantSwing) return beatOff;
+        const frac = beatOff - Math.floor(beatOff);
+        if (Math.abs(frac - 0.5) < 0.02) return Math.floor(beatOff) + 0.64;
+        return beatOff;
+      }};
       if (wantMelody) {{
         let bCursor = 0;
         bar.notes.forEach((nt, nIdx) => {{
+          const sOn = swingOnset(bCursor);
+          const sEnd = swingOnset(bCursor + nt.d);
+          const swungNoteDurSec = Math.max(0.06, (sEnd - sOn) * secPerBeat);
           if (nt.p && !nt.slash && !nt.te) {{
-            const totalDurSec = computeTiedDurationSec(bar, nIdx, seqPos, secPerBeat, bpm);
+            const baseDurSec = computeTiedDurationSec(bar, nIdx, seqPos, secPerBeat, bpm);
+            const finalDurSec = wantSwing && !nt.ts ? swungNoteDurSec : baseDurSec;
             const tp = transposePitch(nt.p, trState);
             if (tp) {{
               const clampedMidi = Math.max(24, Math.min(108, tp.midi));
-              playPianoNote(clampedMidi, barStartTime + bCursor * secPerBeat, totalDurSec * 0.93, 0.24, destGain);
+              playPianoNote(clampedMidi, barStartTime + sOn * secPerBeat, finalDurSec * 0.93, 0.24, destGain);
             }}
           }}
           bCursor += nt.d;
@@ -2459,18 +2742,42 @@ def render_interactive_html(
       return barStartTime + barDurSec;
     }}
 
+    function getActiveLoopBounds() {{
+      const chk = document.getElementById("chk-loop");
+      if (!chk || !chk.checked) return null;
+      const rawA = parseInt(document.getElementById("inp-loop-a").value, 10);
+      const rawB = parseInt(document.getElementById("inp-loop-b").value, 10);
+      if (Number.isNaN(rawA) || Number.isNaN(rawB)) return null;
+      const lo = Math.min(rawA, rawB);
+      const hi = Math.max(rawA, rawB);
+      const startSeq = SCORE.playbackSeq.findIndex(s => s.id >= lo);
+      let endSeq = -1;
+      for (let i = SCORE.playbackSeq.length - 1; i >= 0; i--) {{
+        if (SCORE.playbackSeq[i].id <= hi) {{ endSeq = i; break; }}
+      }}
+      if (startSeq < 0 || endSeq < startSeq) return null;
+      return {{ startSeq, endSeq }};
+    }}
+
     function scheduleLoop(mySessionId, destGain) {{
       if (!isPlaying || mySessionId !== playbackSessionId) return;
 
       const LOOKAHEAD_SEC = 0.28;
+      const loopBounds = getActiveLoopBounds();
       while (seqIndex < SCORE.playbackSeq.length && nextBarAudioTime < audioCtx.currentTime + LOOKAHEAD_SEC) {{
+        if (loopBounds && (seqIndex < loopBounds.startSeq || seqIndex > loopBounds.endSeq)) {{
+          seqIndex = loopBounds.startSeq;
+        }}
         // Strictly monotonic clock: never rewinds behind previous bar's endTime!
         const startTime = Math.max(nextBarAudioTime, audioCtx.currentTime + 0.02);
         nextBarAudioTime = scheduleOneBarAt(seqIndex, startTime, mySessionId, destGain);
         seqIndex++;
+        if (loopBounds && seqIndex > loopBounds.endSeq) {{
+          seqIndex = loopBounds.startSeq;
+        }}
       }}
 
-      if (seqIndex >= SCORE.playbackSeq.length) {{
+      if (!loopBounds && seqIndex >= SCORE.playbackSeq.length) {{
         const remainingMs = Math.max(20, (nextBarAudioTime - audioCtx.currentTime) * 1000 + 80);
         const endTimer = setTimeout(() => {{
           uiTimers.delete(endTimer);
@@ -2606,6 +2913,16 @@ def render_interactive_html(
         if (bIdx === 0) {{
           measuresXML += `      <attributes><divisions>${{divisions}}</divisions><key><fifths>${{trState.fifths}}</fifths><mode>${{trState.mode}}</mode></key><time><beats>${{SCORE.timeSignature.beats}}</beats><beat-type>${{SCORE.timeSignature.beatType}}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>\\n`;
           measuresXML += `      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${{bpm}}</per-minute></metronome></direction-type><sound tempo="${{bpm}}"/></direction>\\n`;
+        }} else if (bar.keyChange || bar.timeChange) {{
+          let attrInner = "";
+          if (bar.keyChange) {{
+            const nf = transposedKeyFifthsForKeyObj(bar.keyChange, trState.deltaSemi);
+            attrInner += `<key><fifths>${{nf}}</fifths><mode>${{bar.keyChange.mode}}</mode></key>`;
+          }}
+          if (bar.timeChange) {{
+            attrInner += `<time><beats>${{bar.timeChange.beats}}</beats><beat-type>${{bar.timeChange.beatType}}</beat-type></time>`;
+          }}
+          measuresXML += `      <attributes>${{attrInner}}</attributes>\\n`;
         }}
         if (bar.section) {{
           measuresXML += `      <direction placement="above"><direction-type><rehearsal enclosure="rectangle">${{xmlEsc(bar.section)}}</rehearsal></direction-type></direction>\\n`;
@@ -3041,6 +3358,28 @@ ${{measuresXML}}  </part>
     if (msczEl) msczEl.addEventListener("click", downloadEmbeddedMscz);
     document.getElementById("chk-staff").addEventListener("change", renderScore);
     document.getElementById("chk-lyrics").addEventListener("change", renderScore);
+    const chkDiag = document.getElementById("chk-diagrams");
+    if (chkDiag) chkDiag.addEventListener("change", renderScore);
+    const chkLoop = document.getElementById("chk-loop");
+    const inpLoopA = document.getElementById("inp-loop-a");
+    const inpLoopB = document.getElementById("inp-loop-b");
+    if (inpLoopA && inpLoopB && SCORE.bars.length > 0) {{
+      const firstFull = SCORE.bars.find(b => !b.pickup) || SCORE.bars[0];
+      const lastBar = SCORE.bars[SCORE.bars.length - 1];
+      inpLoopA.value = String(firstFull.id);
+      inpLoopB.value = String(lastBar.id);
+      inpLoopA.max = String(lastBar.id);
+      inpLoopB.max = String(lastBar.id);
+    }}
+    if (chkLoop) chkLoop.addEventListener("change", renderScore);
+    if (inpLoopA) inpLoopA.addEventListener("change", renderScore);
+    if (inpLoopB) inpLoopB.addEventListener("change", renderScore);
+
+    // Auto-enable Swing toggle if score metadata mentions Swing or Jazz
+    const chkSwing = document.getElementById("chk-swing");
+    if (chkSwing && /swing|jazz/i.test(`${{SCORE.subtitle}} ${{SCORE.arranger}} ${{SCORE.bars[0] && SCORE.bars[0].cue || ""}}`)) {{
+      chkSwing.checked = true;
+    }}
 
     populateTransposeSelect();
     renderScore();

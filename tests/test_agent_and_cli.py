@@ -83,7 +83,8 @@ def test_cli_doctor_fetch_validate_and_parse(tmp_path: Path) -> None:
 
     res_doc = runner.invoke(app, ["doctor"])
     assert res_doc.exit_code == 0
-    assert "Antigravity Agent Mode" in res_doc.stdout
+    assert "Harness: antigravity" in res_doc.stdout
+    assert "MCP Server" in res_doc.stdout
 
     work = tmp_path / "work"
     res_fetch = runner.invoke(
