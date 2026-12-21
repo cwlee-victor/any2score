@@ -270,6 +270,7 @@
     }
     .chord-diagrams-card {
       padding: 12px 16px;
+      font-size: 12px;
       display: none;
     }
     .chord-diagrams-card.open {
@@ -311,6 +312,41 @@
       padding-bottom: 8px;
       margin-bottom: 8px;
       border-bottom: 1px solid var(--border);
+    }
+    .card-collapsed .chord-summary-head {
+      padding-bottom: 0;
+      margin-bottom: 0;
+      border-bottom: none;
+    }
+    .card-collapsed .chord-summary-grid,
+    .card-collapsed .chord-diagrams-grid {
+      display: none;
+    }
+    .btn-collapse {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .btn-collapse:hover {
+      background: var(--secondary-hover);
+      color: var(--fg);
+    }
+    .collapsible-title {
+      cursor: pointer;
+      user-select: none;
+    }
+    .collapsible-title:hover {
+      color: var(--primary) !important;
     }
     .chord-summary-grid {
       display: grid;
@@ -1019,6 +1055,8 @@
         navHint: "Supports ←/→, PgUp/PgDn Bluetooth foot pedals & touch swipe",
         noAcc: "0♯/♭",
         chordSummaryTitle: "Chord Progression Overview ({key})",
+        collapse: "Collapse",
+        expand: "Expand",
         guitarTab: "Guitar",
         ukuleleTab: "Ukulele",
         guitarDiagTitle: "Guitar Chord Diagrams ({key} · {n} chords)",
@@ -1117,6 +1155,8 @@
         navHint: "支援 ←/→、PgUp/PgDn 藍牙翻譜踏板與觸控左右滑動",
         noAcc: "0 升降",
         chordSummaryTitle: "和弦進行總覽（{key}）",
+        collapse: "摺疊",
+        expand: "展開",
         guitarTab: "吉他",
         ukuleleTab: "烏克麗麗",
         guitarDiagTitle: "吉他和弦指法圖（{key} · 共 {n} 個和弦）",
@@ -1215,6 +1255,8 @@
         navHint: "支持 ←/→、PgUp/PgDn 蓝牙翻谱踏板与触控左右滑动",
         noAcc: "0 升降",
         chordSummaryTitle: "和弦进行总览（{key}）",
+        collapse: "折叠",
+        expand: "展开",
         guitarTab: "吉他",
         ukuleleTab: "尤克里里",
         guitarDiagTitle: "吉他和弦指法图（{key} · 共 {n} 个和弦）",
@@ -1890,27 +1932,39 @@
           }
         });
       });
+      panel.classList.toggle("card-collapsed", diagramsCollapsed);
       const isUke = diagInstrument === "ukulele";
       const titleTxt = isUke
         ? t("ukuleleDiagTitle", { key: trState.keyLabel, n: uniqueChords.length })
         : t("guitarDiagTitle", { key: trState.keyLabel, n: uniqueChords.length });
       const tuningTxt = isUke ? t("ukuleleTuning") : t("guitarTuning");
+      const toggleDiagTxt = diagramsCollapsed ? `▸ ${t("expand")}` : `▾ ${t("collapse")}`;
       panel.innerHTML = `
         <div class="chord-summary-head">
           <div class="group">
-            <strong style="color:var(--fg)">${titleTxt}</strong>
+            <strong class="collapsible-title" data-toggle-diag="1" style="color:var(--fg)">${titleTxt}</strong>
             <div class="seg-group" role="group" aria-label="Chord diagram instrument">
               <button data-diag-inst="guitar" class="seg-btn diag-inst-btn${!isUke ? " active" : ""}" style="height:24px;padding:0 9px;font-size:11.5px;">${t("guitarTab")}</button>
               <button data-diag-inst="ukulele" class="seg-btn diag-inst-btn${isUke ? " active" : ""}" style="height:24px;padding:0 9px;font-size:11.5px;">${t("ukuleleTab")}</button>
             </div>
           </div>
-          <span style="color:var(--muted)">${tuningTxt}</span>
+          <div class="group" style="gap:8px;">
+            <span style="color:var(--muted)">${tuningTxt}</span>
+            <button id="btn-toggle-diagrams" type="button" class="btn-collapse no-print" aria-expanded="${!diagramsCollapsed}">${toggleDiagTxt}</button>
+          </div>
         </div>
       `;
       if (typeof panel.querySelectorAll === "function") {
         panel.querySelectorAll(".diag-inst-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
             diagInstrument = btn.getAttribute("data-diag-inst") || "guitar";
+            diagramsCollapsed = false;
+            renderChordDiagrams(buildTransposeState(transposeSemi, octaveShift));
+          });
+        });
+        panel.querySelectorAll("[data-toggle-diag], #btn-toggle-diagrams").forEach((elToggle) => {
+          elToggle.addEventListener("click", () => {
+            diagramsCollapsed = !diagramsCollapsed;
             renderChordDiagrams(buildTransposeState(transposeSemi, octaveShift));
           });
         });
@@ -2123,6 +2177,8 @@
     let activeInstrument = "C"; // "C" | "Bb" | "Eb" | "F" | ""
     let currentClef = "treble"; // "treble" | "bass"
     let diagInstrument = "guitar"; // "guitar" | "ukulele"
+    let summaryCollapsed = false;
+    let diagramsCollapsed = false;
     let currentOverlay = "jianpu";
     let viewMode = "scroll"; // "scroll" | "page" | "spread"
     let currentPageIdx = 0;
@@ -2639,18 +2695,31 @@
         return;
       }
       box.style.display = "block";
+      box.classList.toggle("card-collapsed", summaryCollapsed);
       const rowsHtml = SCORE.chordSummary.map(sec => {
         const trLine = sec.chords.map(c => transposeChord(c, trState)).join("  –  ");
         return `<div class="chord-prog-line"><span class="chord-prog-name">${sec.name}:</span><span class="chord-prog-val">${trLine}</span></div>`;
       }).join("");
       const bpm = document.getElementById("rng-bpm").value;
+      const toggleSumTxt = summaryCollapsed ? `▸ ${t("expand")}` : `▾ ${t("collapse")}`;
       box.innerHTML = `
         <div class="chord-summary-head">
-          <strong style="color:var(--fg)">${t("chordSummaryTitle", { key: trState.keyLabel })}</strong>
-          <span style="color:var(--muted)">${SCORE.timeSignature.canonical} · ♩ = ${bpm}${trState.deltaSemi !== 0 ? ` · Transposed ${trState.deltaSemi > 0 ? "+" : ""}${trState.deltaSemi}` : ""}</span>
+          <strong class="collapsible-title" data-toggle-summary="1" style="color:var(--fg)">${t("chordSummaryTitle", { key: trState.keyLabel })}</strong>
+          <div class="group" style="gap:8px;">
+            <span style="color:var(--muted)">${SCORE.timeSignature.canonical} · ♩ = ${bpm}${trState.deltaSemi !== 0 ? ` · Transposed ${trState.deltaSemi > 0 ? "+" : ""}${trState.deltaSemi}` : ""}</span>
+            <button id="btn-toggle-summary" type="button" class="btn-collapse no-print" aria-expanded="${!summaryCollapsed}">${toggleSumTxt}</button>
+          </div>
         </div>
         <div class="chord-summary-grid">${rowsHtml}</div>
       `;
+      if (typeof box.querySelectorAll === "function") {
+        box.querySelectorAll("[data-toggle-summary], #btn-toggle-summary").forEach((elToggle) => {
+          elToggle.addEventListener("click", () => {
+            summaryCollapsed = !summaryCollapsed;
+            renderChordSummary(buildTransposeState(transposeSemi, octaveShift));
+          });
+        });
+      }
     }
 
     function renderScore() {
@@ -2777,6 +2846,10 @@
         const staffRight = VIEW_W - RIGHT_PAD;
         let cursorX = staffLeft;
 
+        const firstBarOfSys = SCORE.bars[group[0]];
+        const sysTsBeats = firstBarOfSys ? firstBarOfSys.tsBeats : SCORE.timeSignature.beats;
+        const sysTsBeatType = firstBarOfSys ? firstBarOfSys.tsBeatType : SCORE.timeSignature.beatType;
+
         if (showStaff) {
           for (let i = 0; i < 5; i++) {
             const y = STAFF_TOP + i * LINE_GAP;
@@ -2791,15 +2864,17 @@
           }));
           drawClef(svg, staffLeft + 21);
           cursorX = drawKeySignature(svg, staffLeft + 44, sysStartFifths);
-          if (sysIdx === 0) {
-            cursorX += 8;
-            drawTimeSig(svg, cursorX, SCORE.timeSignature.beats, SCORE.timeSignature.beatType);
-            cursorX += 16;
-          } else {
-            cursorX += 6;
-          }
+          // Show active time signature on EVERY system line so uneven/changing meters are always unmistakable
+          cursorX += 8;
+          drawTimeSig(svg, cursorX, sysTsBeats, sysTsBeatType);
+          cursorX += 16;
         } else {
           cursorX = staffLeft + 34;
+          svg.appendChild(el("text", {
+            x: staffLeft + 15, y: barlineBot - 4,
+            "text-anchor": "middle", "font-family": "Georgia, 'Times New Roman', serif",
+            "font-size": 11.5, "font-weight": 700, fill: "var(--score-muted)"
+          }, `${sysTsBeats}/${sysTsBeatType}`));
           svg.appendChild(el("line", {
             x1: cursorX, y1: barlineTop, x2: cursorX, y2: barlineBot,
             stroke: "var(--score-ink)", "stroke-width": 1.3
@@ -2812,12 +2887,14 @@
           }
         }
 
-        // Proportional bar widths based on note count & pickup ratio
+        // Proportional bar widths based on note count, meter capacity, and pickup ratio
         const availW = staffRight - cursorX;
+        const baseCap = Math.max(1, SCORE.timeSignature.capacity || 4);
         const weights = group.map(barIdx => {
           const b = SCORE.bars[barIdx];
           if (b.pickup) return Math.max(0.28, (b.beats / Math.max(1, b.capacity)) * 1.15);
-          return Math.max(0.85, 0.68 + b.notes.length * 0.085);
+          const capRatio = Math.max(0.55, Math.min(1.5, (b.capacity || baseCap) / baseCap));
+          return Math.max(0.58, (0.68 + b.notes.length * 0.085) * capRatio);
         });
         const totalW = weights.reduce((a, b) => a + b, 0);
 
@@ -2873,7 +2950,7 @@
 
           if (isFirst && bar.id > 0) {
             svg.appendChild(el("text", {
-              x: staffLeft + 2, y: showStaff ? STAFF_TOP - 8 : barlineTop + 16,
+              x: staffLeft + 2, y: showStaff ? STAFF_TOP - 8 : barlineTop + 11,
               class: "barnum-text", "font-size": 12
             }, String(bar.id)));
           }
@@ -2920,9 +2997,18 @@
               innerLeft = drawKeySignatureChange(svg, innerLeft + 4, prevFifths, runningFifths) + 4;
             }
           }
-          if (bar.timeChange && showStaff) {
-            drawTimeSig(svg, innerLeft + 8, bar.timeChange.beats, bar.timeChange.beatType);
-            innerLeft += 20;
+          if (bar.timeChange && !isFirst) {
+            if (showStaff) {
+              drawTimeSig(svg, innerLeft + 8, bar.timeChange.beats, bar.timeChange.beatType);
+              innerLeft += 20;
+            } else {
+              svg.appendChild(el("text", {
+                x: innerLeft + 8, y: (barlineTop + barlineBot) / 2 + 4,
+                "text-anchor": "middle", "font-family": "Georgia, 'Times New Roman', serif",
+                "font-size": 12.5, "font-weight": 700, fill: "var(--score-chord)"
+              }, `${bar.timeChange.beats}/${bar.timeChange.beatType}`));
+              innerLeft += 24;
+            }
           }
 
           if (bar.barline === "final") drawBarlineY(svg, x1, "final", barlineTop, barlineBot);
@@ -3738,6 +3824,8 @@
       currentClef,
       activeInstrument,
       diagInstrument,
+      summaryCollapsed,
+      diagramsCollapsed,
       transposeSemi,
       octaveShift,
       currentKey: buildTransposeState(transposeSemi, octaveShift),
@@ -4437,7 +4525,10 @@ ${measuresXML}  </part>
     document.getElementById("chk-staff").addEventListener("change", renderScore);
     document.getElementById("chk-lyrics").addEventListener("change", renderScore);
     const chkDiag = document.getElementById("chk-diagrams");
-    if (chkDiag) chkDiag.addEventListener("change", renderScore);
+    if (chkDiag) chkDiag.addEventListener("change", () => {
+      if (chkDiag.checked) diagramsCollapsed = false;
+      renderScore();
+    });
     const chkLoop = document.getElementById("chk-loop");
     const inpLoopA = document.getElementById("inp-loop-a");
     const inpLoopB = document.getElementById("inp-loop-b");

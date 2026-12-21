@@ -228,7 +228,9 @@ function makeEl(id = "", attrs = {{}}) {{
     value: id === "rng-bpm" ? "76" : (id === "sel-lang" ? "en" : "0"),
     checked: id === "chk-staff" || id === "chk-lyrics" || id === "chk-diagrams",
     textContent: "",
-    innerHTML: "",
+    _innerHTML: "",
+    get innerHTML() {{ return this._innerHTML; }},
+    set innerHTML(v) {{ this._innerHTML = v; if (v === "") this.children = []; }},
     title: "",
     style: {{}},
     disabled: false,
@@ -335,6 +337,140 @@ console.log(JSON.stringify({{
     assert res["bassClef"] == "bass"
     assert res["hasBassXmlClef"] is True
     assert res["hasDiagHtml"] is True
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_html_renderer_collapsible_panels_and_every_system_time_signature(tmp_path: Path) -> None:
+    """Verify Chord Summary & Diagrams are collapsible and EVERY system line draws its active time signature."""
+    # Multi-system score with an uneven 2/4 bar switching back to 4/4 (like SAKURA!)
+    score = ScoreSpec(
+        title="Meter Shift Demo",
+        key="C",
+        time_signature="4/4",
+        tempo=92,
+        measures=[
+            MeasureSpec(number=1, section="A", chords=[ChordEvent(beat=1, symbol="C")], notes=[NoteEvent(pitch="C4", duration=4)]),
+            MeasureSpec(number=2, chords=[ChordEvent(beat=1, symbol="G")], notes=[NoteEvent(pitch="D4", duration=4)]),
+            MeasureSpec(number=3, chords=[ChordEvent(beat=1, symbol="Am")], notes=[NoteEvent(pitch="E4", duration=4)]),
+            MeasureSpec(number=4, time_signature="2/4", chords=[ChordEvent(beat=1, symbol="F")], notes=[NoteEvent(pitch="F4", duration=2)]),
+            MeasureSpec(number=5, time_signature="4/4", section="B", system_break=True, chords=[ChordEvent(beat=1, symbol="G")], notes=[NoteEvent(pitch="G4", duration=4)]),
+            MeasureSpec(number=6, chords=[ChordEvent(beat=1, symbol="C")], notes=[NoteEvent(pitch="C5", duration=4)]),
+            MeasureSpec(number=7, time_signature="2/4", system_break=True, chords=[ChordEvent(beat=1, symbol="F")], notes=[NoteEvent(pitch="A4", duration=2)]),
+            MeasureSpec(number=8, time_signature="4/4", barline="final", chords=[ChordEvent(beat=1, symbol="C")], notes=[NoteEvent(pitch="C5", duration=4)]),
+        ],
+    )
+    assert validate_score(score).is_valid
+    html_out = render_interactive_html(score)
+    assert "btn-toggle-summary" in html_out
+    assert "btn-toggle-diagrams" in html_out
+    assert "card-collapsed" in html_out
+
+    data_match = re.search(r'<script id="score-data" type="application/json">(.*?)</script>', html_out, re.DOTALL)
+    js_match = re.search(r'</script>\s*<script>(.*?)</script>\s*</body>', html_out, re.DOTALL)
+    assert data_match and js_match
+
+    harness = f"""
+const SCORE_JSON = {json.dumps(data_match.group(1))};
+const elements = new Map();
+function makeEl(id = "", tag = "div") {{
+  const cls = new Set();
+  const el = {{
+    id,
+    tag,
+    value: id === "rng-bpm" ? "92" : (id === "sel-lang" ? "en" : "0"),
+    checked: id === "chk-staff" || id === "chk-lyrics" || id === "chk-diagrams",
+    textContent: "",
+    _innerHTML: "",
+    get innerHTML() {{ return this._innerHTML; }},
+    set innerHTML(v) {{ this._innerHTML = v; if (v === "") this.children = []; }},
+    title: "",
+    style: {{}},
+    disabled: false,
+    attrs: {{}},
+    classList: {{
+      add(c) {{ cls.add(c); }},
+      remove(c) {{ cls.delete(c); }},
+      toggle(c, force) {{ if (force === undefined) {{ cls.has(c) ? cls.delete(c) : cls.add(c); }} else {{ force ? cls.add(c) : cls.delete(c); }} }},
+      contains(c) {{ return cls.has(c); }},
+    }},
+    listeners: {{}},
+    children: [],
+    setAttribute(k, v) {{ this.attrs[k] = String(v); }},
+    getAttribute(k) {{ return this.attrs[k] ?? null; }},
+    appendChild(c) {{ this.children.push(c); return c; }},
+    querySelectorAll(sel) {{
+      if (sel.includes("btn-toggle-summary") && this._sumToggle) return [this._sumToggle];
+      if (sel.includes("btn-toggle-diagrams") && this._diagToggle) return [this._diagToggle];
+      return [];
+    }},
+    addEventListener(ev, fn) {{ this.listeners[ev] = fn; }},
+  }};
+  if (id === "chord-summary") el._sumToggle = makeEl("btn-toggle-summary", "button");
+  if (id === "chord-diagrams") el._diagToggle = makeEl("btn-toggle-diagrams", "button");
+  if (id) elements.set(id, el);
+  return el;
+}}
+for (const id of [
+  "score-data", "sticky-toolbar", "sel-transpose", "sel-lang",
+  "btn-tr-down", "btn-tr-up", "btn-oct-down", "btn-oct-up", "lbl-octave", "btn-tr-reset",
+  "rng-bpm", "lbl-bpm", "chk-melody", "chk-chords", "chk-click", "chk-follow",
+  "chk-staff", "chk-lyrics", "chk-diagrams", "chord-diagrams", "btn-play", "btn-stop",
+  "btn-pdf", "pdf-label", "btn-print", "btn-xml", "play-icon", "play-label",
+  "playback-status", "chord-summary", "hdr-subtitle", "hdr-key-badge", "hdr-credits",
+  "roadmap-text", "footer-left", "footer-right", "systems-root", "section-nav", "btn-stage"
+]) makeEl(id);
+elements.get("score-data").textContent = SCORE_JSON;
+
+global.document = {{
+  documentElement: {{ lang: "en" }},
+  getElementById: (id) => elements.get(id) || null,
+  querySelectorAll: () => [],
+  createElement: (tag) => makeEl("", tag),
+  createElementNS: (_ns, tag) => makeEl("", tag),
+  body: {{ appendChild(){{}}, removeChild(){{}}, classList: {{ toggle(){{}} }} }},
+}};
+global.window = {{}};
+
+{js_match.group(1)}
+
+// Count time-signature numerals (font-size === "21") rendered in each system SVG
+const root = elements.get("systems-root");
+const perSystemTimeSigs = root.children
+  .filter(w => w.children.length > 0 && w.children[0].tag === "svg")
+  .map(w => {{
+    const svg = w.children[0];
+    const tsNums = svg.children.filter(n => n.tag === "text" && n.attrs["font-size"] === "21").map(n => n.textContent);
+    const pairs = [];
+    for (let i = 0; i < tsNums.length; i += 2) pairs.push(tsNums[i] + "/" + tsNums[i + 1]);
+    return pairs;
+  }});
+
+// Toggle collapse on both Chord Progression Overview and Chord Diagrams
+elements.get("chord-summary")._sumToggle.listeners.click();
+elements.get("chord-diagrams")._diagToggle.listeners.click();
+const afterCollapse = window.__any2scoreState();
+const sumHasCollapsedClass = elements.get("chord-summary").classList.contains("card-collapsed");
+const diagHasCollapsedClass = elements.get("chord-diagrams").classList.contains("card-collapsed");
+
+console.log(JSON.stringify({{
+  perSystemTimeSigs,
+  summaryCollapsed: afterCollapse.summaryCollapsed,
+  diagramsCollapsed: afterCollapse.diagramsCollapsed,
+  sumHasCollapsedClass,
+  diagHasCollapsedClass,
+}}));
+"""
+    script_file = tmp_path / "verify_collapse_ts.mjs"
+    script_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run(["node", str(script_file)], check=False, capture_output=True, text=True, timeout=15)
+    assert proc.returncode == 0, f"Node failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    res = json.loads(proc.stdout.strip())
+    # System 0 starts in 4/4 and has mid-line 2/4 at bar 4 -> ["4/4", "2/4"]
+    # System 1 starts in 4/4 (bar 5) -> ["4/4"] (no duplicate!)
+    # System 2 starts in 2/4 (bar 7) and switches mid-line to 4/4 (bar 8) -> ["2/4", "4/4"]
+    assert res["perSystemTimeSigs"] == [["4/4", "2/4"], ["4/4"], ["2/4", "4/4"]]
+    assert res["summaryCollapsed"] is True and res["sumHasCollapsedClass"] is True
+    assert res["diagramsCollapsed"] is True and res["diagHasCollapsedClass"] is True
 
 
 def test_mcp_import_score_and_direct_build(tmp_path: Path) -> None:
