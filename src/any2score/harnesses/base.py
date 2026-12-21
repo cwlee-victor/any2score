@@ -30,6 +30,7 @@ class HarnessResponse:
     command: list[str] | None = None
     stderr: str = ""
     fallback_used: bool = False
+    usage: dict[str, int | float | str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

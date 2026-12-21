@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -94,6 +95,62 @@ class DirectLLMHarness(AgentHarness):
         return HarnessResponse(harness_name=self.name, raw_text=text)
 
 
+def _discover_pi_binary(explicit: str | None = None) -> str | None:
+    """Locate the Pi Coding Agent CLI (`pi`), including its default `~/.pi/agent/npm` install."""
+    if explicit:
+        return explicit
+    env_bin = os.getenv("ANY2SCORE_PI_BIN")
+    if env_bin:
+        return env_bin
+    in_path = shutil.which("pi")
+    if in_path:
+        return in_path
+    home_pi = Path.home() / ".pi" / "agent" / "npm" / "node_modules" / ".bin" / "pi"
+    if home_pi.is_file() and os.access(home_pi, os.X_OK):
+        return str(home_pi)
+    return None
+
+
+def _parse_pi_json_output(stdout: str) -> tuple[str, dict[str, int | float | str]]:
+    """Extract assistant text and token usage from `pi --mode json` NDJSON stream."""
+    texts: list[str] = []
+    usage: dict[str, int | float | str] = {}
+    parsed_any_event = False
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            evt = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(evt, dict) or "type" not in evt:
+            continue
+        parsed_any_event = True
+        if evt.get("type") == "message_end":
+            msg = evt.get("message") or {}
+            if msg.get("role") == "assistant":
+                chunk_texts = [
+                    str(part.get("text", ""))
+                    for part in (msg.get("content") or [])
+                    if isinstance(part, dict) and part.get("type") == "text"
+                ]
+                if chunk_texts:
+                    texts = chunk_texts
+                u = msg.get("usage")
+                if isinstance(u, dict):
+                    for k in ("input", "output", "cacheRead", "cacheWrite", "reasoning", "totalTokens"):
+                        if isinstance(u.get(k), (int, float)):
+                            usage[k] = u[k]
+                if msg.get("stopReason"):
+                    usage["stopReason"] = str(msg["stopReason"])
+                if msg.get("model"):
+                    usage["model"] = str(msg["model"])
+    if parsed_any_event:
+        return "\n".join(texts).strip(), usage
+    return stdout.strip(), usage
+
+
 class PiAgentHarness(AgentHarness):
     """Default harness: Pi Coding Agent (`pi -p --no-session`), with seamless Direct LLM fallback."""
 
@@ -108,13 +165,15 @@ class PiAgentHarness(AgentHarness):
         base_url: str | None = None,
         pi_bin: str | None = None,
         allow_direct_fallback: bool = True,
+        thinking: str | None = None,
     ) -> None:
         self._settings = settings
         self._provider = provider
         self._model = model
         self._base_url = base_url
-        self._pi_bin = pi_bin or os.getenv("ANY2SCORE_PI_BIN") or shutil.which("pi")
+        self._pi_bin = _discover_pi_binary(pi_bin)
         self._allow_fallback = allow_direct_fallback
+        self._thinking = thinking or os.getenv("ANY2SCORE_PI_THINKING") or "low"
         self._direct = DirectLLMHarness(
             settings=settings,
             provider=provider,
@@ -156,15 +215,29 @@ class PiAgentHarness(AgentHarness):
                 "or switch harness (`--harness claude-code|codex|antigravity|custom`)."
             )
 
-        combined = _compose_combined_prompt(req)
-        cmd = [self._pi_bin, "--print", "--no-session"]
+        cmd = [
+            self._pi_bin,
+            "--print",
+            "--no-session",
+            "--mode",
+            "json",
+            "--no-tools",
+            "--no-extensions",
+            "--no-skills",
+            "--no-context-files",
+            "--no-prompt-templates",
+            "--system-prompt",
+            req.system_prompt.strip(),
+        ]
         prov = self._provider or self._settings.provider
         if prov and prov != "openai-compatible":
-            # Pi uses "google" for Gemini provider
+            # Pi uses "google" for Gemini provider; pass other providers (e.g. opencode-go) verbatim
             pi_prov = "google" if prov == "gemini" else prov
             cmd.extend(["--provider", pi_prov])
         if self._model:
             cmd.extend(["--model", self._model])
+        if self._thinking:
+            cmd.extend(["--thinking", self._thinking])
 
         env = os.environ.copy()
         if self._base_url:
@@ -172,7 +245,7 @@ class PiAgentHarness(AgentHarness):
 
         proc = subprocess.run(
             cmd,
-            input=combined,
+            input=req.user_prompt.strip(),
             capture_output=True,
             text=True,
             cwd=str(req.workdir),
@@ -183,13 +256,15 @@ class PiAgentHarness(AgentHarness):
         if proc.returncode != 0:
             raise HarnessError(f"Pi Agent exited with code {proc.returncode}:\n{proc.stderr.strip()}")
 
+        raw_text, usage = _parse_pi_json_output(proc.stdout or "")
         wrote_file = bool(req.expected_output_path and req.expected_output_path.exists())
         return HarnessResponse(
             harness_name=self.name,
-            raw_text=(proc.stdout or "").strip(),
+            raw_text=raw_text,
             output_file_written=wrote_file,
             command=cmd,
             stderr=(proc.stderr or "").strip(),
+            usage=usage,
         )
 
 

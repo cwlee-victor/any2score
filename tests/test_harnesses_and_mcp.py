@@ -131,7 +131,7 @@ def test_compact_jianpu_harness_repair_loop(tmp_path: Path) -> None:
 def test_pi_harness_falls_back_to_direct_when_binary_missing(monkeypatch, tmp_path: Path) -> None:
     import any2score.harnesses.adapters as adapters_mod
 
-    monkeypatch.setattr(adapters_mod.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(adapters_mod, "_discover_pi_binary", lambda explicit=None: None)
     monkeypatch.delenv("ANY2SCORE_PI_BIN", raising=False)
 
     class _FakeDirectClient:
@@ -232,3 +232,67 @@ def test_cli_harness_list_and_config_commands() -> None:
     for target in ("claude-code", "codex", "antigravity", "pi", "mcp"):
         res_cfg = runner.invoke(app, ["harness", "config", target])
         assert res_cfg.exit_code == 0
+
+
+def test_pi_json_ndjson_parser_and_empty_attempt_bundle_preservation(tmp_path: Path) -> None:
+    from any2score.harnesses.adapters import _parse_pi_json_output
+
+    ndjson = "\n".join(
+        [
+            '{"type":"turn_start"}',
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "thinking", "thinking": "brief"},
+                            {"type": "text", "text": "Title: T\n1=C 4/4\n[C] 1 2 3 5 ||"},
+                        ],
+                        "model": "deepseek-v4.1-flash",
+                        "stopReason": "stop",
+                        "usage": {"input": 100, "output": 45, "reasoning": 20, "totalTokens": 145},
+                    },
+                }
+            ),
+        ]
+    )
+    txt, usage = _parse_pi_json_output(ndjson)
+    assert "[C] 1 2 3 5 ||" in txt
+    assert usage["input"] == 100
+    assert usage["reasoning"] == 20
+    assert usage["stopReason"] == "stop"
+
+    class _EmptyThenValidHarness(AgentHarness):
+        name = "mock-empty"
+        display_name = "Mock Empty"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def info(self) -> HarnessInfo:
+            return HarnessInfo(self.name, self.display_name, True, "mock", "")
+
+        def run_turn(self, req: HarnessRequest) -> HarnessResponse:
+            self.calls += 1
+            if self.calls == 1:
+                return HarnessResponse(harness_name=self.name, raw_text="")
+            # Original source lyrics MUST still be present in retry prompt!
+            assert "獨特歌詞標記" in req.user_prompt
+            return HarnessResponse(
+                harness_name=self.name,
+                raw_text="Title: Recovered\n1=C 4/4 BPM=84\n[C] 1 2 3 5 ||\nL: 獨 特 歌 詞",
+            )
+
+    bundle = SourceBundle(items=[SourceItem(kind="text_chord", origin="test", raw_text="[C]獨特歌詞標記")])
+    h = _EmptyThenValidHarness()
+    score, val, repairs, _, _ = generate_score_via_harness(
+        bundle=bundle,
+        harness=h,
+        workdir=tmp_path,
+        compact_jianpu=True,
+        max_retries=2,
+    )
+    assert val.is_valid
+    assert repairs == 1
+    assert score.title == "Recovered"

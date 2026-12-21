@@ -527,6 +527,7 @@ def compile_to_musicxml(
     current_ts = parse_time_signature(score.time_signature)
     in_word_state: dict[int, bool] = {}
     next_number = 0 if (score.measures and score.measures[0].pickup) else 1
+    bars_since_break = 0
 
     for idx, measure in enumerate(score.measures):
         m_num = measure.number if measure.number is not None else next_number
@@ -538,6 +539,12 @@ def compile_to_musicxml(
         if measure.pickup:
             m_attrs["implicit"] = "yes"
         measure_el = ET.SubElement(part1, "measure", m_attrs)
+
+        # Start major sections cleanly at the left of a new system for easier musician reading/page turns
+        if idx > 0 and measure.section and bars_since_break >= 3:
+            ET.SubElement(measure_el, "print", {"new-system": "yes"})
+            bars_since_break = 0
+        bars_since_break += 1
 
         _emit_barline_left(measure_el, measure)
 

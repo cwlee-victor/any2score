@@ -46,6 +46,7 @@ CRITICAL MUSICAL & STRUCTURAL RULES (ZERO TOLERANCE FOR ARITHMETIC ERRORS):
    - Read every bar left-to-right, top-to-bottom, checking that each bar's rhythm sums strictly to the time signature!
 7. **Output Format**:
    - Output ONLY a single valid JSON object conforming to the `ScoreSpec` schema. No commentary outside JSON.
+   - If you are a reasoning model, keep internal thinking concise so output-token limits are never exhausted before completing the score.
 """
 
 
@@ -126,6 +127,7 @@ COMPACT JIANPU DSL SYNTAX:
 - Sections on their own line: `[Intro]`, `[Verse 1]`, `[Pre-Chorus]`, `[Chorus]`, `[Outro]`
 - Measures separated by `|` (use `|:` repeat start, `:|` repeat end, `||` final/double bar).
 - Notes: `1..7` (scale degrees), `0` (rest), `x` (rhythmic slash beat when melody is absent).
+  - **Minor key rule (CRITICAL!)**: When `Key:` is a minor key (`1=Am`, `1=Cm`, `1=Dm`, `1=Gm`, `1=F#m`, `1=C#m`), `1` is ALWAYS the minor tonic (`1 2 b3 4 5 b6 b7`, e.g., in `1=Cm`: `1=C`, `2=D`, `3=Eb`, `4=F`, `5=G`, `6=Ab`, `7=Bb`, `#7=B`). NEVER write relative-major solfège (`6=tonic`) under a minor `Key:` header!
   - Accidentals prefix: `#4`, `b7`.
   - Octave dots: `'` = +1 octave (`1'`), `,` = -1 octave (`5,`).
   - Durations (base = 1 quarter beat):
@@ -140,6 +142,7 @@ COMPACT JIANPU DSL SYNTAX:
 - Aligned lyrics directly below each music line:
   - `L: 好 _ 一 朵 美 麗 的 茉 莉 花` (or `L1:` and `L2:` for two verses; `_` skips melisma note).
 - CRITICAL: Every non-pickup measure MUST sum to exact time-signature beats (`4` in 4/4, `3` in 3/4 or 6/8, `2` in 2/4).
+- If you are a reasoning model, keep internal scratchpad brief (under ~1,500 tokens; do NOT narrate every measure aloud) so you never hit output-token limits.
 - Output ONLY the Compact Jianpu DSL text (no prose explanation).
 """
 

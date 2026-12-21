@@ -74,7 +74,7 @@ def _tokenize_lyrics(lyric_text: str) -> list[str]:
     s = lyric_text.strip()
     while i < len(s):
         ch = s[i]
-        if ch.isspace():
+        if ch.isspace() or ch in "|‖":
             i += 1
             continue
         if ch == "_":
@@ -314,6 +314,16 @@ def parse_jianpu_text(
                             while len(ev.inline_lyrics) < verse_num:
                                 ev.inline_lyrics.append("")
                             ev.inline_lyrics[verse_num - 1] = tok
+            continue
+
+        # Ignore non-music markup / tool-call lines and require barlines on Jianpu music lines
+        if (
+            "<｜" in s
+            or "<invoke" in s
+            or "</invoke" in s
+            or "<parameter" in s
+            or ("|" not in s and "‖" not in s)
+        ):
             continue
 
         # Music line containing Jianpu measures separated by barlines

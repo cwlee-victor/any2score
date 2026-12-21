@@ -58,11 +58,12 @@ def generate_score_via_harness(
     target_json = workdir / "score.json"
 
     system_prompt = COMPACT_JIANPU_SYSTEM_PROMPT if compact_jianpu else SYSTEM_PROMPT
-    user_prompt = (
+    initial_user_prompt = (
         build_compact_jianpu_prompt(bundle, user_instructions=user_instructions, prefer_melody=prefer_melody)
         if compact_jianpu
         else build_transcription_prompt(bundle, user_instructions=user_instructions, prefer_melody=prefer_melody)
     )
+    user_prompt = initial_user_prompt
 
     last_payload = ""
     used_harness_name = harness.name
@@ -125,11 +126,19 @@ def generate_score_via_harness(
                 f"Last error:\n{error_report}"
             )
 
-        user_prompt = (
-            build_compact_jianpu_repair_prompt(last_payload, error_report or "Unknown validation error.")
-            if compact_jianpu
-            else build_repair_prompt(last_payload, error_report or "Unknown validation error.")
-        )
+        if len(last_payload.strip()) < 20:
+            # Do not lose the source bundle if the previous attempt was empty or truncated in thinking
+            user_prompt = (
+                initial_user_prompt
+                + "\n\nIMPORTANT: Your previous attempt produced empty/truncated output "
+                + f"({error_report or 'empty output'}). Keep reasoning brief and output the complete score directly."
+            )
+        else:
+            user_prompt = (
+                build_compact_jianpu_repair_prompt(last_payload, error_report or "Unknown validation error.")
+                if compact_jianpu
+                else build_repair_prompt(last_payload, error_report or "Unknown validation error.")
+            )
 
     raise RuntimeError("Unreachable harness repair loop exit.")
 

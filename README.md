@@ -8,7 +8,10 @@
   - 高解析向量五線譜（含**曲中轉調調號繪製與換拍記號**），可一鍵切換五線譜、歌詞、簡譜／`C D E` 標記與**吉他和弦指法圖**。
   - **固定 Base Key ＋ 即時 Transpose（−6..+6）＋ Octave（−2..+2 八度）**：五線譜、和弦、指法圖、音頻試聽、PDF 與 MusicXML 全部同步更新。
   - **極簡置頂 Web Audio 鋼琴播放器**：單行 Sticky 控制列、**A–B 段落循環練習（Loop）**、**Swing 爵士搖擺開關**、智慧跟隨開關與 `Space`/`Esc` 快捷鍵，弱起小節與正拍嚴格無縫銜接。
-  - **一鍵下載**：直接生成多頁 A4 **PDF**、匯出即時移調後的 **MuseScore (`.musicxml`)** 與內嵌原生 **`.mscz`**。
+  - **樂手翻譜與現場演出模式（Page-Turn & Stage UX）**：
+    - 支援 **捲動（含 A4 分頁預覽線）／單頁翻譜／雙頁對開（Open-Book Spread）** 一鍵切換，搭配 **段落快速跳轉條**（`Intro / Verse / Chorus / Bridge`）、**少翻頁緊湊排頁**（常可把 3 頁壓成 2 頁零翻頁對開）、**舞台專注模式 (`F`)**、**免手依 BPM 慢捲**、**Screen Wake Lock 防休眠**、觸控左右滑動與藍牙翻譜踏板（`←/→`、`PgUp/PgDn`）支援。
+    - **智慧樂理分頁與 `V.S.` 翻頁預告（前端＋A4 PDF 同步）**：自動避開段落標題孤立在頁尾，優先於休止符／長音處換頁，並在每一非末頁底部與 PDF 印出 **翻頁預告 V.S.**（顯示下頁起始小節、段落名、即時移調後的起始和弦與開頭歌詞），第 2 頁起附帶含曲名、調性、左／右頁標記的 Running Header，徹底解決散頁與翻譜盲區。
+  - **一鍵下載**：直接生成多頁 A4 **PDF（即時顯示頁數）**、匯出即時移調後的 **MuseScore (`.musicxml`，含段落換行排譜)** 與內嵌原生 **`.mscz`**。
   - **本地歌本總覽頁（`any2score library`）**：自動掃描 `out/` 生成可搜尋、篩選的個人歌本首頁 `out/index.html`。
 - **多 Agent Harness 統一介面（預設 Pi Agent，可自由串接任意 Harness）**
   - **預設 `pi`（Pi Coding Agent）**：裝有 `pi` 時直連 Pi Agent；若未安裝任何外部 Harness 而只填了自有 LLM API Key（Gemini / OpenAI / Anthropic）或自託管模型（Ollama / vLLM / LM Studio 的 `OPENAI_BASE_URL`），自動平滑回退到內建 `direct` 引擎直接跑。

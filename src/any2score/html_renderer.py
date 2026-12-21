@@ -441,17 +441,18 @@ def render_interactive_html(
       position: sticky;
       top: 8px;
       z-index: 40;
-      padding: 9px 14px;
+      padding: 8px 12px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px 14px;
-      background: rgba(255, 255, 255, 0.95);
+      gap: 6px 10px;
+      background: rgba(255, 255, 255, 0.96);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
     }}
+    .sticky-player .group {{ gap: 6px; }}
     .toolbar {{
       padding: 12px 15px;
       display: flex;
@@ -593,12 +594,12 @@ def render_interactive_html(
     .bpm-wrap {{
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       font-size: 12px;
       color: var(--muted);
     }}
     .bpm-wrap input[type="range"] {{
-      width: 96px;
+      width: 72px;
       accent-color: var(--primary);
       cursor: pointer;
     }}
@@ -606,7 +607,7 @@ def render_interactive_html(
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-weight: 700;
       color: var(--fg);
-      min-width: 58px;
+      min-width: 52px;
     }}
     .seg-group {{
       display: inline-flex;
@@ -643,9 +644,9 @@ def render_interactive_html(
       color: var(--muted);
     }}
     .loop-inp {{
-      width: 54px;
+      width: 46px;
       height: 22px;
-      padding: 0 4px;
+      padding: 0 3px;
       border-radius: 5px;
       border: 1px solid var(--border);
       background: var(--card);
@@ -849,14 +850,243 @@ def render_interactive_html(
       fill: var(--score-muted);
     }}
 
+    /* Musician Section Quick-Jump & Page-Turning UI */
+    .section-nav {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      font-size: 12px;
+    }}
+    .section-nav-label {{
+      color: var(--muted);
+      font-weight: 600;
+      margin-right: 2px;
+    }}
+    .sec-pill {{
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 120ms ease;
+    }}
+    .sec-pill:hover {{
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--score-highlight);
+    }}
+    .sec-pill.active {{
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+    }}
+    .sticky-page-ctl {{
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--fg);
+    }}
+    .sticky-page-ctl.visible {{ display: inline-flex; }}
+    .sticky-key-pill {{
+      display: none;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--score-highlight);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 700;
+    }}
+    body.stage-mode .sticky-key-pill {{ display: inline-flex; }}
+    body.stage-mode .page-shell {{
+      max-width: 100%;
+      padding: 6px 14px 20px;
+      gap: 8px;
+    }}
+    body.stage-mode .toolbar,
+    body.stage-mode #chord-summary,
+    body.stage-mode .score-footer {{
+      display: none !important;
+    }}
+    body.stage-mode .score-header {{
+      padding-bottom: 6px;
+      margin-bottom: 8px;
+    }}
+    body.stage-mode .score-header h1 {{ font-size: 20px; }}
+    body.stage-mode .score-subtitle,
+    body.stage-mode .roadmap-bar {{ display: none; }}
+    body.stage-mode .score-surface {{ padding: 14px 18px 18px; }}
+    .btn-stage-active {{
+      background: #0f172a !important;
+      color: #ffffff !important;
+      border-color: #0f172a !important;
+    }}
+    .score-stage-wrap {{
+      position: relative;
+    }}
+    .page-tap-zone {{
+      display: none;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 9%;
+      min-width: 44px;
+      max-width: 84px;
+      z-index: 10;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--primary);
+      font-size: 30px;
+      font-weight: 700;
+      user-select: none;
+      border-radius: 10px;
+      transition: background 140ms ease, opacity 140ms ease;
+      opacity: 0.22;
+    }}
+    .page-tap-zone:hover {{
+      opacity: 0.92;
+      background: rgba(29, 78, 216, 0.08);
+    }}
+    .page-tap-prev {{ left: -8px; }}
+    .page-tap-next {{ right: -8px; }}
+    .score-stage-wrap.paged-active .page-tap-zone {{ display: flex; }}
+    .page-tap-zone.disabled {{ opacity: 0.05; pointer-events: none; }}
+
+    .page-hidden {{ display: none !important; }}
+    .page-break-hint {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 10px 0 6px;
+      padding: 5px 12px;
+      border-top: 1.5px dashed #cbd5e1;
+      border-bottom: 1px solid #f1f5f9;
+      background: #f8fafc;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }}
+    .page-break-hint strong {{ color: var(--primary); }}
+    .systems-root.view-spread {{
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px;
+      overflow-x: visible;
+    }}
+    .spread-col {{
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 12px 10px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }}
+    .spread-col .system-svg {{
+      min-width: 0 !important;
+      width: 100%;
+    }}
+    .spread-col-head {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      padding-bottom: 6px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+    }}
+    .turn-cue-banner {{
+      display: none;
+      margin-top: 10px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-size: 12.5px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      transition: background 120ms ease;
+    }}
+    .turn-cue-banner:hover {{ background: #dbeafe; }}
+    .turn-cue-banner.visible {{ display: flex; }}
+    .turn-cue-badge {{
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: #1d4ed8;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      margin-right: 6px;
+      letter-spacing: 0.03em;
+    }}
+    .turn-cue-chords {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      color: #1d4ed8;
+    }}
+    .page-nav-bar {{
+      display: none;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }}
+    .page-nav-bar.visible {{ display: flex; }}
+    .page-nav-info {{
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--fg);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+    .page-nav-hint {{
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+    }}
+
+    @media (max-width: 980px) {{
+      .systems-root.view-spread {{
+        grid-template-columns: 1fr;
+      }}
+    }}
     @media (max-width: 640px) {{
       .score-surface {{ padding: 16px 12px 20px; }}
       .score-header h1 {{ font-size: 22px; }}
     }}
 
+    @page {{
+      size: A4 portrait;
+      margin: 10mm 11mm;
+    }}
     @media print {{
-      body {{ background: #ffffff !important; color: #000000 !important; }}
+      body {{ background: #ffffff !important; color: #000000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
       .no-print {{ display: none !important; }}
+      .page-hidden {{ display: block !important; }}
       .page-shell {{ max-width: none; padding: 0; gap: 0; }}
       .card, .score-surface {{
         border: none !important;
@@ -865,9 +1095,27 @@ def render_interactive_html(
         background: #ffffff !important;
         --score-ink: #000000;
         --score-staff: #333333;
-        --score-chord: #000000;
+        --score-chord: #1d4ed8;
         --score-muted: #444444;
         --score-highlight: transparent;
+      }}
+      #chord-diagrams.open {{
+        display: block !important;
+        margin-bottom: 10px;
+        break-inside: avoid;
+      }}
+      .systems-root.view-spread {{ display: flex !important; flex-direction: column !important; }}
+      .spread-col {{ border: none !important; padding: 0 !important; }}
+      .spread-col-head, .page-tap-zone, .page-nav-bar, .turn-cue-banner {{ display: none !important; }}
+      .page-break-hint {{
+        break-before: page;
+        page-break-before: always;
+        border: none;
+        border-bottom: 1px solid #cbd5e1;
+        background: transparent;
+        margin: 0 0 8px 0;
+        padding: 0 0 4px 0;
+        font-size: 10.5px;
       }}
       .system-wrap {{
         break-inside: avoid;
@@ -887,12 +1135,22 @@ def render_interactive_html(
           <span id="play-label">Play</span>
         </button>
         <button id="btn-stop" class="btn btn-secondary" title="停止並回到開頭（快捷鍵：Esc）">Stop</button>
-        <label class="chk-plain" title="播放時自動捲動跟隨目前小節">
+        <label class="chk-plain" title="播放時自動捲動／翻頁跟隨目前小節">
           <input id="chk-follow" type="checkbox" checked />
           <span>跟隨</span>
         </label>
+        <label class="chk-plain" title="不播音訊也能依 BPM 免手自動慢速捲動樂譜（適合現場樂團／自彈自唱）">
+          <input id="chk-autoscroll" type="checkbox" />
+          <span>慢捲</span>
+        </label>
         <span class="divider"></span>
         <span class="status-pill"><strong id="playback-status">Ready</strong></span>
+        <span id="sticky-key-pill" class="sticky-key-pill"></span>
+        <div id="sticky-page-ctl" class="sticky-page-ctl" title="快速翻頁（快捷鍵 ←/→ 或藍牙翻譜踏板 PgUp/PgDn）">
+          <button id="btn-sticky-prev" class="btn btn-ghost" style="height:22px;padding:0 5px;" title="上一頁">◀</button>
+          <span id="lbl-sticky-page">1/1</span>
+          <button id="btn-sticky-next" class="btn btn-ghost" style="height:22px;padding:0 5px;" title="下一頁">▶</button>
+        </div>
       </div>
 
       <div class="group">
@@ -911,7 +1169,7 @@ def render_interactive_html(
         </label>
         <label class="chk-plain">
           <input id="chk-click" type="checkbox" />
-          <span>Metronome</span>
+          <span>節拍器</span>
         </label>
         <label class="chk-plain" title="爵士三連音搖擺節奏（適合 Jazz / Swing 曲目）">
           <input id="chk-swing" type="checkbox" />
@@ -926,6 +1184,7 @@ def render_interactive_html(
           <span>–</span>
           <input id="inp-loop-b" class="loop-inp" type="number" min="1" value="8" aria-label="Loop end bar" />
         </div>
+        <button id="btn-stage" class="btn btn-secondary" style="height:28px;padding:0 9px;" title="舞台專注模式：隱藏設定列、最大化樂譜並鎖定螢幕防休眠（快捷鍵：F）">舞台</button>
       </div>
     </div>
 
@@ -984,14 +1243,30 @@ def render_interactive_html(
             <button data-overlay="notes" class="seg-btn">C D E</button>
           </div>
         </div>
+
+        <div class="group">
+          <span style="font-size:12px;color:var(--muted);font-weight:600;">翻譜：</span>
+          <div class="seg-group" role="group" aria-label="View mode">
+            <button data-view="scroll" class="seg-btn view-btn active" title="連續捲動模式（顯示 A4 分頁預覽線）">捲動</button>
+            <button data-view="page" class="seg-btn view-btn" title="單頁翻譜模式（支援左右點擊、滑動與藍牙翻譜踏板）">單頁</button>
+            <button data-view="spread" class="seg-btn view-btn" title="雙頁對開模式（適合橫向 iPad／譜架少翻頁）">雙頁</button>
+          </div>
+          <label class="chk-pill" title="緊湊排頁以減少翻頁次數（同步套用於單頁／雙頁與 A4 PDF 匯出）">
+            <input id="chk-compact-pages" type="checkbox" />
+            <span>少翻頁緊湊</span>
+          </label>
+        </div>
       </div>
     </div>
 
     <!-- Chord Progression Quick Reference -->
     <div id="chord-summary" class="no-print card chord-summary"></div>
 
-    <!-- Guitar Chord Diagrams Panel (toggled via 吉他指法) -->
-    <div id="chord-diagrams" class="no-print card chord-diagrams-card"></div>
+    <!-- Guitar Chord Diagrams Panel (toggled via 吉他指法; prints neatly if open) -->
+    <div id="chord-diagrams" class="card chord-diagrams-card"></div>
+
+    <!-- Section Quick-Jump Strip for Rehearsal & Live Navigation -->
+    <div id="section-nav" class="no-print card section-nav" style="display:none"></div>
 
     <!-- Main Sheet Music Surface -->
     <div id="score-surface" class="card score-surface">
@@ -1006,10 +1281,27 @@ def render_interactive_html(
 
       <div class="roadmap-bar">
         <span id="roadmap-text"></span>
-        <span class="no-print" style="color:var(--score-muted)">提示：點擊任一小節開始試聽 · Space 暫停/播放 · Esc 停止</span>
+        <span class="no-print" style="color:var(--score-muted)">點擊小節試聽 · Space 播放 · ←/→ 或 PgUp/PgDn 翻頁 · F 舞台模式</span>
       </div>
 
-      <div id="systems-root" class="systems-root"></div>
+      <div id="score-stage-wrap" class="score-stage-wrap">
+        <div id="tap-prev" class="no-print page-tap-zone page-tap-prev" title="上一頁（← / PgUp）">‹</div>
+        <div id="systems-root" class="systems-root"></div>
+        <div id="tap-next" class="no-print page-tap-zone page-tap-next" title="下一頁（→ / PgDn）">›</div>
+      </div>
+
+      <!-- Courtesy Next-Page Turn Cue (V.S. 翻頁預告) -->
+      <div id="turn-cue-banner" class="no-print turn-cue-banner" title="點擊立即翻到下一頁"></div>
+
+      <!-- Bottom Page Navigator (visible in 單頁 / 雙頁 modes) -->
+      <div id="page-nav-bar" class="no-print page-nav-bar">
+        <button id="btn-page-prev" class="btn btn-secondary">◀ 上一頁</button>
+        <div class="page-nav-info">
+          <span id="lbl-page-info">第 1 / 1 頁</span>
+          <span class="page-nav-hint">支援 ←/→、PgUp/PgDn 藍牙翻譜踏板與觸控左右滑動</span>
+        </div>
+        <button id="btn-page-next" class="btn btn-primary">下一頁 ▶</button>
+      </div>
 
       <footer class="score-footer">
         <div id="footer-left"></div>
@@ -1734,7 +2026,436 @@ def render_interactive_html(
     let transposeSemi = 0;
     let octaveShift = 0;
     let currentOverlay = "jianpu";
+    let viewMode = "scroll"; // "scroll" | "page" | "spread"
+    let currentPageIdx = 0;
+    let isStageMode = false;
+    let wakeLockSentinel = null;
+    let autoScrollRaf = null;
+    let autoScrollLastTs = 0;
+    let renderedSystemMeta = [];
+    let plannedPages = [];
     const barHitRects = new Map(); // bar.idx -> SVGRectElement
+    const barToPageIdx = new Map(); // bar.idx -> pageIdx
+    const barToSectionName = new Map(); // bar.idx -> section label
+
+    async function syncWakeLock() {{
+      const chkAuto = document.getElementById("chk-autoscroll");
+      const needLock = isPlaying || isStageMode || Boolean(chkAuto && chkAuto.checked);
+      if (typeof navigator === "undefined" || !navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
+      try {{
+        if (needLock && !wakeLockSentinel) {{
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          wakeLockSentinel.addEventListener("release", () => {{ wakeLockSentinel = null; }});
+        }} else if (!needLock && wakeLockSentinel) {{
+          const s = wakeLockSentinel;
+          wakeLockSentinel = null;
+          await s.release();
+        }}
+      }} catch (_) {{}}
+    }}
+
+    function computeSystemMeta(group, sysIdx, wrapEl, svgH, trState) {{
+      const firstBar = SCORE.bars[group[0]];
+      const lastBar = SCORE.bars[group[group.length - 1]];
+      const lastNt = lastBar && lastBar.notes && lastBar.notes.length ? lastBar.notes[lastBar.notes.length - 1] : null;
+      const endsWithRest = Boolean(!lastNt || !lastNt.p || lastNt.d >= 2);
+      const startsSection = (firstBar && firstBar.section) ? String(firstBar.section) : "";
+      const firstChords = [];
+      const lyricChars = [];
+      group.forEach((bIdx) => {{
+        const b = SCORE.bars[bIdx];
+        if (!b) return;
+        (b.chords || []).forEach((ch) => {{
+          if (firstChords.length < 4) {{
+            const sym = transposeChord(ch.c || ch.s || "", trState);
+            if (sym && firstChords[firstChords.length - 1] !== sym) firstChords.push(sym);
+          }}
+        }});
+        if (lyricChars.length < 12) {{
+          (b.notes || []).forEach((nt) => {{
+            const t = (nt.l1 && nt.l1 !== "_" && nt.l1 !== "—") ? nt.l1 : "";
+            if (t && lyricChars.length < 12) lyricChars.push(t);
+          }});
+        }}
+      }});
+      return {{
+        sysIdx,
+        bars: group,
+        firstBarId: firstBar ? firstBar.id : 1,
+        lastBarId: lastBar ? lastBar.id : 1,
+        startsSection,
+        endsWithRest,
+        firstChords,
+        firstLyric: lyricChars.join("").replace(/-+/g, "").slice(0, 12),
+        svgH,
+        wrap: wrapEl
+      }};
+    }}
+
+    function planSmartPages(metaList, compactMode, showStaff) {{
+      const CW = 1240;
+      const CH = 1754;
+      const MARGIN_X = compactMode ? 44 : 58;
+      const MARGIN_TOP = compactMode ? 36 : 54;
+      const MARGIN_BOT = compactMode ? 76 : 86; // room for V.S. turn cue + bold page number
+      const CONTENT_W = CW - MARGIN_X * 2;
+      const scale = compactMode ? 0.80 : 1.0;
+      const sysGap = compactMode ? 2 : (showStaff ? 7 : 10);
+      const page1Start = MARGIN_TOP + (compactMode ? 120 : 164);
+      const pageNStart = MARGIN_TOP + (compactMode ? 34 : 44);
+
+      const items = metaList.map((m) => {{
+        const drawW = CONTENT_W * scale;
+        return {{
+          meta: m,
+          drawW,
+          drawH: (m.svgH / VIEW_W) * drawW
+        }};
+      }});
+      const avgH = items.length ? (items.reduce((a, x) => a + x.drawH, 0) / items.length) : 180;
+
+      const pages = [];
+      let cur = [];
+      let curY = page1Start;
+
+      for (let i = 0; i < items.length; i++) {{
+        const it = items[i];
+        const maxBottom = CH - MARGIN_BOT;
+        const willOverflow = cur.length > 0 && (curY + it.drawH > maxBottom);
+
+        // Rule 1: Avoid orphan section header at very bottom of a page
+        const isOrphanSection = (
+          !willOverflow &&
+          cur.length >= 2 &&
+          Boolean(it.meta.startsSection) &&
+          i < items.length - 1 &&
+          (maxBottom - (curY + it.drawH + sysGap)) < (avgH * 0.82)
+        );
+
+        if (willOverflow || isOrphanSection) {{
+          // Rule 2: Rest-aware page-turn break (V.S. preference)
+          let carried = null;
+          if (willOverflow && cur.length >= 4) {{
+            const lastOnPage = cur[cur.length - 1];
+            const prevOnPage = cur[cur.length - 2];
+            if (!lastOnPage.meta.endsWithRest && prevOnPage.meta.endsWithRest && !lastOnPage.meta.startsSection) {{
+              carried = cur.pop();
+            }}
+          }}
+          pages.push(cur);
+          cur = [];
+          curY = pageNStart;
+          if (carried) {{
+            cur.push({{ ...carried, y: curY }});
+            curY += carried.drawH + sysGap;
+          }}
+        }}
+        cur.push({{ ...it, y: curY }});
+        curY += it.drawH + sysGap;
+      }}
+      if (cur.length > 0) pages.push(cur);
+
+      // Rule 3: Anti-orphan trailing 1-system page rebalance when feasible
+      if (pages.length >= 2 && pages[pages.length - 1].length === 1) {{
+        const prevP = pages[pages.length - 2];
+        const lastP = pages[pages.length - 1];
+        if (prevP.length >= 5 && !prevP[prevP.length - 1].meta.startsSection) {{
+          const moved = prevP.pop();
+          lastP.unshift(moved);
+          let y = pageNStart;
+          lastP.forEach((entry) => {{
+            entry.y = y;
+            y += entry.drawH + sysGap;
+          }});
+        }}
+      }}
+
+      return {{ pages, CW, CH, MARGIN_X, MARGIN_TOP, MARGIN_BOT, CONTENT_W, scale, compactMode }};
+    }}
+
+    function buildTurnCueInfo(nextPage, showLyrics) {{
+      if (!nextPage || !nextPage.length) return null;
+      const m = nextPage[0].meta;
+      const secPart = m.startsSection ? `[${{m.startsSection}}] ` : "";
+      const chordStr = m.firstChords.length ? m.firstChords.join(" – ") : "";
+      const lyricStr = (showLyrics && m.firstLyric) ? `「${{m.firstLyric}}…」` : "";
+      return {{
+        barLabel: `m.${{m.firstBarId}}`,
+        section: m.startsSection,
+        chords: chordStr,
+        lyric: lyricStr,
+        plainText: `翻頁預告 V.S. → m.${{m.firstBarId}} ${{secPart}}${{chordStr}}${{lyricStr ? "  " + lyricStr : ""}}`.trim()
+      }};
+    }}
+
+    function renderSectionNav() {{
+      const nav = document.getElementById("section-nav");
+      if (!nav) return;
+      const seen = [];
+      barToSectionName.clear();
+      let activeSec = "";
+      SCORE.bars.forEach((b) => {{
+        if (b.section) {{
+          activeSec = b.section;
+          seen.push({{ name: b.section, barIdx: b.idx, barId: b.id }});
+        }}
+        if (activeSec) barToSectionName.set(b.idx, activeSec);
+      }});
+      if (seen.length < 2) {{
+        nav.style.display = "none";
+        return;
+      }}
+      nav.style.display = "flex";
+      nav.innerHTML = `<span class="section-nav-label">段落跳轉：</span>`;
+      seen.forEach((sec) => {{
+        const btn = document.createElement("button");
+        btn.className = "sec-pill";
+        btn.setAttribute("data-sec-bar", String(sec.barIdx));
+        btn.textContent = `${{sec.name}} (m.${{sec.barId}})`;
+        btn.title = `跳至 ${{sec.name}}（第 ${{sec.barId}} 小節）`;
+        btn.addEventListener("click", () => jumpToBar(sec.barIdx));
+        nav.appendChild(btn);
+      }});
+    }}
+
+    function jumpToBar(barIdx) {{
+      const targetPage = barToPageIdx.get(barIdx);
+      if (viewMode !== "scroll" && typeof targetPage === "number") {{
+        goToPage(targetPage);
+      }}
+      highlightBar(barIdx);
+      if (viewMode === "scroll" && barHitRects.has(barIdx)) {{
+        const rect = barHitRects.get(barIdx);
+        if (typeof rect.getBoundingClientRect === "function" && typeof window.scrollTo === "function") {{
+          const tb = document.getElementById("sticky-toolbar");
+          const topOff = (tb && typeof tb.getBoundingClientRect === "function") ? tb.getBoundingClientRect().bottom + 18 : 96;
+          const y = (window.scrollY || 0) + rect.getBoundingClientRect().top - topOff;
+          window.scrollTo({{ top: Math.max(0, y), behavior: "smooth" }});
+        }}
+      }}
+    }}
+
+    function goToPage(pIdx) {{
+      const total = plannedPages.length;
+      if (total <= 0) return;
+      if (viewMode === "spread") {{
+        const evenIdx = Math.floor(Math.max(0, Math.min(total - 1, pIdx)) / 2) * 2;
+        currentPageIdx = evenIdx;
+      }} else {{
+        currentPageIdx = Math.max(0, Math.min(total - 1, pIdx));
+      }}
+      applyCurrentViewDOM();
+      if (viewMode !== "scroll" && typeof window.scrollTo === "function") {{
+        const surf = document.getElementById("score-surface");
+        if (surf && typeof surf.getBoundingClientRect === "function") {{
+          const tb = document.getElementById("sticky-toolbar");
+          const topOff = (tb && typeof tb.getBoundingClientRect === "function") ? tb.getBoundingClientRect().bottom + 10 : 72;
+          const y = (window.scrollY || 0) + surf.getBoundingClientRect().top - topOff;
+          if (y < (window.scrollY || 0) - 20) window.scrollTo({{ top: Math.max(0, y), behavior: "smooth" }});
+        }}
+      }}
+    }}
+
+    function stepPage(delta) {{
+      if (viewMode === "scroll") {{
+        if (typeof window.scrollBy === "function") {{
+          const stepPx = Math.round((window.innerHeight || 760) * 0.72) * delta;
+          window.scrollBy({{ top: stepPx, behavior: "smooth" }});
+        }}
+        return;
+      }}
+      const inc = viewMode === "spread" ? delta * 2 : delta;
+      goToPage(currentPageIdx + inc);
+    }}
+
+    function applyCurrentViewDOM() {{
+      const root = document.getElementById("systems-root");
+      const stageWrap = document.getElementById("score-stage-wrap");
+      const navBar = document.getElementById("page-nav-bar");
+      const turnBanner = document.getElementById("turn-cue-banner");
+      const stickyCtl = document.getElementById("sticky-page-ctl");
+      const lblSticky = document.getElementById("lbl-sticky-page");
+      const lblInfo = document.getElementById("lbl-page-info");
+      const btnPrev = document.getElementById("btn-page-prev");
+      const btnNext = document.getElementById("btn-page-next");
+      const tapPrev = document.getElementById("tap-prev");
+      const tapNext = document.getElementById("tap-next");
+      if (!root) return;
+
+      const total = plannedPages.length;
+      const showLyrics = Boolean(document.getElementById("chk-lyrics") && document.getElementById("chk-lyrics").checked);
+      const trState = buildTransposeState(transposeSemi, octaveShift);
+
+      // Re-attach all system wraps cleanly into root according to viewMode
+      root.innerHTML = "";
+      root.classList.remove("view-page", "view-spread");
+
+      if (viewMode === "scroll") {{
+        plannedPages.forEach((pageEntries, pIdx) => {{
+          if (pIdx > 0) {{
+            const br = document.createElement("div");
+            br.className = "page-break-hint";
+            const cue = buildTurnCueInfo(pageEntries, showLyrics);
+            const firstM = pageEntries[0].meta;
+            br.innerHTML = `<span><strong>第 ${{pIdx + 1}} / ${{total}} 頁</strong> · ${{SCORE.title}}（${{trState.keyLabel}}）</span><span>${{firstM.startsSection ? `[${{firstM.startsSection}}] ` : ""}}m.${{firstM.firstBarId}}${{cue && cue.chords ? " · " + cue.chords : ""}}</span>`;
+            root.appendChild(br);
+          }}
+          pageEntries.forEach((entry) => {{
+            entry.meta.wrap.classList.remove("page-hidden");
+            root.appendChild(entry.meta.wrap);
+          }});
+        }});
+        if (stageWrap) stageWrap.classList.remove("paged-active");
+        if (navBar) navBar.classList.remove("visible");
+        if (turnBanner) turnBanner.classList.remove("visible");
+        if (stickyCtl) stickyCtl.classList.toggle("visible", isStageMode && total > 1);
+        if (lblSticky) lblSticky.textContent = `${{total}}頁`;
+        return;
+      }}
+
+      if (currentPageIdx >= total) currentPageIdx = Math.max(0, total - 1);
+      if (viewMode === "spread") {{
+        currentPageIdx = Math.floor(currentPageIdx / 2) * 2;
+        root.classList.add("view-spread");
+        const visibleSet = new Set([currentPageIdx, currentPageIdx + 1]);
+        [currentPageIdx, currentPageIdx + 1].forEach((pIdx, colPos) => {{
+          if (pIdx >= total) return;
+          const col = document.createElement("div");
+          col.className = "spread-col";
+          const hd = document.createElement("div");
+          hd.className = "spread-col-head";
+          const firstB = plannedPages[pIdx][0].meta.firstBarId;
+          const lastB = plannedPages[pIdx][plannedPages[pIdx].length - 1].meta.lastBarId;
+          hd.innerHTML = `<span>${{colPos === 0 ? "左頁 L" : "右頁 R"}} · 第 ${{pIdx + 1}} / ${{total}} 頁</span><span>m.${{firstB}}–${{lastB}}</span>`;
+          col.appendChild(hd);
+          plannedPages[pIdx].forEach((entry) => {{
+            entry.meta.wrap.classList.remove("page-hidden");
+            col.appendChild(entry.meta.wrap);
+          }});
+          root.appendChild(col);
+        }});
+        // Keep hidden pages in DOM for seamless printing & PDF export
+        plannedPages.forEach((pageEntries, pIdx) => {{
+          if (visibleSet.has(pIdx)) return;
+          pageEntries.forEach((entry) => {{
+            entry.meta.wrap.classList.add("page-hidden");
+            root.appendChild(entry.meta.wrap);
+          }});
+        }});
+      }} else {{
+        root.classList.add("view-page");
+        plannedPages.forEach((pageEntries, pIdx) => {{
+          const isCur = pIdx === currentPageIdx;
+          pageEntries.forEach((entry) => {{
+            entry.meta.wrap.classList.toggle("page-hidden", !isCur);
+            root.appendChild(entry.meta.wrap);
+          }});
+        }});
+      }}
+
+      const lastShownIdx = viewMode === "spread" ? Math.min(total - 1, currentPageIdx + 1) : currentPageIdx;
+      const hasPrev = currentPageIdx > 0;
+      const hasNext = lastShownIdx < total - 1;
+      const pageLabel = (viewMode === "spread" && lastShownIdx > currentPageIdx)
+        ? `第 ${{currentPageIdx + 1}}–${{lastShownIdx + 1}} / ${{total}} 頁`
+        : `第 ${{currentPageIdx + 1}} / ${{total}} 頁`;
+      const compactLbl = (viewMode === "spread" && lastShownIdx > currentPageIdx)
+        ? `${{currentPageIdx + 1}}-${{lastShownIdx + 1}}/${{total}}`
+        : `${{currentPageIdx + 1}}/${{total}}`;
+
+      if (stageWrap) stageWrap.classList.add("paged-active");
+      if (navBar) navBar.classList.add("visible");
+      if (stickyCtl) stickyCtl.classList.add("visible");
+      if (lblInfo) lblInfo.textContent = pageLabel;
+      if (lblSticky) lblSticky.textContent = compactLbl;
+      if (btnPrev) btnPrev.disabled = !hasPrev;
+      if (btnNext) btnNext.disabled = !hasNext;
+      if (tapPrev) tapPrev.classList.toggle("disabled", !hasPrev);
+      if (tapNext) tapNext.classList.toggle("disabled", !hasNext);
+
+      // Update courtesy V.S. next-page lookahead banner
+      if (turnBanner) {{
+        if (hasNext) {{
+          const cue = buildTurnCueInfo(plannedPages[lastShownIdx + 1], showLyrics);
+          if (cue) {{
+            turnBanner.innerHTML = `
+              <div>
+                <span class="turn-cue-badge">翻頁預告 V.S.</span>
+                <strong>第 ${{lastShownIdx + 2}} 頁</strong> · ${{cue.barLabel}} ${{cue.section ? `[${{cue.section}}]` : ""}}
+                ${{cue.chords ? `<span class="turn-cue-chords"> ${{cue.chords}}</span>` : ""}}
+                ${{cue.lyric ? `<span style="margin-left:6px;color:#334155">${{cue.lyric}}</span>` : ""}}
+              </div>
+              <span style="font-weight:700;white-space:nowrap;">點此翻頁 →</span>
+            `;
+            turnBanner.classList.add("visible");
+          }}
+        }} else {{
+          turnBanner.classList.remove("visible");
+        }}
+      }}
+    }}
+
+    function startAutoScrollLoop() {{
+      if (autoScrollRaf) return;
+      autoScrollLastTs = 0;
+      const tick = (ts) => {{
+        const chk = document.getElementById("chk-autoscroll");
+        if (!chk || !chk.checked) {{
+          autoScrollRaf = null;
+          syncWakeLock();
+          return;
+        }}
+        if (autoScrollLastTs) {{
+          const dt = Math.min(0.1, (ts - autoScrollLastTs) / 1000);
+          const bpm = parseInt((document.getElementById("rng-bpm") || {{ value: SCORE.tempo }}).value, 10) || SCORE.tempo;
+          const pxPerSec = Math.max(12, (bpm / 60) * 16);
+          if (typeof window.scrollBy === "function") {{
+            window.scrollBy(0, pxPerSec * dt);
+          }}
+          if (typeof document !== "undefined" && document.documentElement && typeof window.scrollY === "number") {{
+            const maxY = document.documentElement.scrollHeight - (window.innerHeight || 800);
+            if (window.scrollY >= maxY - 2) {{
+              chk.checked = false;
+              autoScrollRaf = null;
+              syncWakeLock();
+              return;
+            }}
+          }}
+        }}
+        autoScrollLastTs = ts;
+        if (typeof requestAnimationFrame === "function") {{
+          autoScrollRaf = requestAnimationFrame(tick);
+        }}
+      }};
+      syncWakeLock();
+      if (typeof requestAnimationFrame === "function") {{
+        autoScrollRaf = requestAnimationFrame(tick);
+      }}
+    }}
+
+    function stopAutoScrollLoop() {{
+      if (autoScrollRaf && typeof cancelAnimationFrame === "function") {{
+        cancelAnimationFrame(autoScrollRaf);
+      }}
+      autoScrollRaf = null;
+      const chk = document.getElementById("chk-autoscroll");
+      if (chk) chk.checked = false;
+      syncWakeLock();
+    }}
+
+    function toggleStageMode(forceVal) {{
+      isStageMode = typeof forceVal === "boolean" ? forceVal : !isStageMode;
+      if (document.body && document.body.classList) {{
+        document.body.classList.toggle("stage-mode", isStageMode);
+      }}
+      const btn = document.getElementById("btn-stage");
+      if (btn) {{
+        btn.textContent = isStageMode ? "退出舞台" : "舞台";
+        btn.classList.toggle("btn-stage-active", isStageMode);
+      }}
+      applyCurrentViewDOM();
+      syncWakeLock();
+    }}
 
     function populateTransposeSelect() {{
       const sel = document.getElementById("sel-transpose");
@@ -1817,11 +2538,16 @@ def render_interactive_html(
       const root = document.getElementById("systems-root");
       root.innerHTML = "";
       barHitRects.clear();
+      renderedSystemMeta = [];
 
       const showStaff = document.getElementById("chk-staff").checked;
       const showLyrics = document.getElementById("chk-lyrics").checked;
       const bpm = document.getElementById("rng-bpm").value;
       const rangeStr = computePitchRange(trState);
+      const stickyKeyEl = document.getElementById("sticky-key-pill");
+      if (stickyKeyEl) {{
+        stickyKeyEl.textContent = `${{trState.keyLabel}}${{trState.deltaSemi !== 0 ? ` (${{trState.deltaSemi > 0 ? "+" : ""}}${{trState.deltaSemi}})` : ""}}`;
+      }}
 
       document.getElementById("hdr-subtitle").textContent = getModeSubtitle(showStaff, showLyrics);
       document.getElementById("hdr-key-badge").textContent =
@@ -2495,8 +3221,26 @@ def render_interactive_html(
         }}
 
         wrap.appendChild(svg);
+        renderedSystemMeta.push(computeSystemMeta(group, sysIdx, wrap, dynamicSysH, trState));
         root.appendChild(wrap);
       }});
+
+      // Plan musically-aware pages (shared between Page/Spread UI, Print & Direct A4 PDF!)
+      const compactPages = Boolean(document.getElementById("chk-compact-pages") && document.getElementById("chk-compact-pages").checked);
+      const plan = planSmartPages(renderedSystemMeta, compactPages, showStaff);
+      plannedPages = plan.pages;
+      barToPageIdx.clear();
+      plannedPages.forEach((entries, pIdx) => {{
+        entries.forEach((entry) => {{
+          entry.meta.bars.forEach((bIdx) => barToPageIdx.set(bIdx, pIdx));
+        }});
+      }});
+      const pdfLbl = document.getElementById("pdf-label");
+      if (pdfLbl && !(document.getElementById("btn-pdf") && document.getElementById("btn-pdf").disabled)) {{
+        pdfLbl.textContent = `下載 PDF (${{plannedPages.length}}頁)`;
+      }}
+      renderSectionNav();
+      applyCurrentViewDOM();
     }}
 
     // =========================================================================
@@ -2602,15 +3346,42 @@ def render_interactive_html(
       }}
       activeBarIdx = barIdx;
       if (barIdx !== null && barHitRects.has(barIdx)) {{
+        const chkFollow = document.getElementById("chk-follow");
+        const followOn = !chkFollow || chkFollow.checked;
+        if (followOn && viewMode !== "scroll") {{
+          const targetPage = barToPageIdx.get(barIdx);
+          if (typeof targetPage === "number") {{
+            const lastVis = viewMode === "spread" ? currentPageIdx + 1 : currentPageIdx;
+            if (targetPage < currentPageIdx || targetPage > lastVis) {{
+              goToPage(targetPage);
+            }}
+          }}
+        }}
         const rect = barHitRects.get(barIdx);
         rect.classList.add("active-bar");
-        scrollBarPolitely(rect);
+        if (viewMode === "scroll") {{
+          scrollBarPolitely(rect);
+        }}
+      }}
+      // Highlight active section pill if present
+      const secName = barToSectionName.get(barIdx);
+      if (secName && typeof document.querySelectorAll === "function") {{
+        let lastActiveIdx = -1;
+        document.querySelectorAll(".sec-pill").forEach((pill) => {{
+          const b = parseInt(pill.getAttribute("data-sec-bar") || "-1", 10);
+          if (b <= barIdx) lastActiveIdx = b;
+        }});
+        document.querySelectorAll(".sec-pill").forEach((pill) => {{
+          const b = parseInt(pill.getAttribute("data-sec-bar") || "-1", 10);
+          pill.classList.toggle("active", b === lastActiveIdx);
+        }});
       }}
     }}
 
     function updatePlayUI() {{
       document.getElementById("play-icon").innerHTML = isPlaying ? "&#10074;&#10074;" : "&#9654;";
       document.getElementById("play-label").textContent = isPlaying ? "Pause" : "Play";
+      syncWakeLock();
     }}
 
     function clearPlaybackSession() {{
@@ -3168,43 +3939,27 @@ ${{measuresXML}}  </part>
         const trState = buildTransposeState(transposeSemi, octaveShift);
         const showStaff = document.getElementById("chk-staff").checked;
         const showLyrics = document.getElementById("chk-lyrics").checked;
+        const showDiagrams = Boolean(document.getElementById("chk-diagrams") && document.getElementById("chk-diagrams").checked);
+        const compactPages = Boolean(document.getElementById("chk-compact-pages") && document.getElementById("chk-compact-pages").checked);
         const bpm = document.getElementById("rng-bpm").value;
 
-        const CW = 1240;
-        const CH = 1754;
-        const MARGIN_X = 64;
-        const MARGIN_TOP = 64;
-        const MARGIN_BOT = 72;
-        const CONTENT_W = CW - MARGIN_X * 2;
+        // Re-use the exact musician-aware smart page plan (works identically in Scroll, 1-Page & Spread modes!)
+        const plan = planSmartPages(renderedSystemMeta, compactPages, showStaff);
+        const {{ pages: pagePlans, CW, CH, MARGIN_X, MARGIN_TOP, MARGIN_BOT, CONTENT_W }} = plan;
 
-        const svgNodes = Array.from(document.querySelectorAll("#systems-root svg"));
-        const renderedSystems = [];
-        for (const node of svgNodes) {{
-          const {{ url, w, h }} = svgToStandaloneDataUrl(node);
-          const img = await loadImage(url);
-          renderedSystems.push({{ img, drawW: CONTENT_W, drawH: (h / w) * CONTENT_W }});
+        // Rasterize all system SVGs cleanly in parallel order
+        const imgBySysIdx = new Map();
+        for (const meta of renderedSystemMeta) {{
+          const svgNode = meta.wrap.querySelector("svg");
+          if (!svgNode) continue;
+          const {{ url }} = svgToStandaloneDataUrl(svgNode);
+          imgBySysIdx.set(meta.sysIdx, await loadImage(url));
         }}
-
-        const pagePlans = [];
-        let curPage = [];
-        let cursorY = MARGIN_TOP + 174;
-        const sysGap = showStaff ? 6 : 10;
-
-        renderedSystems.forEach((sys, idx) => {{
-          const reserveBottom = idx === renderedSystems.length - 1 ? 46 : 0;
-          if (curPage.length > 0 && cursorY + sys.drawH + reserveBottom > CH - MARGIN_BOT) {{
-            pagePlans.push(curPage);
-            curPage = [];
-            cursorY = MARGIN_TOP + 48;
-          }}
-          curPage.push({{ sys, y: cursorY }});
-          cursorY += sys.drawH + sysGap;
-        }});
-        if (curPage.length > 0) pagePlans.push(curPage);
 
         const totalPages = pagePlans.length;
         const jpegPages = [];
         const fontSans = `"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif`;
+        const fontMono = `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
 
         for (let pIdx = 0; pIdx < totalPages; pIdx++) {{
           const canvas = document.createElement("canvas");
@@ -3217,44 +3972,58 @@ ${{measuresXML}}  </part>
           if (pIdx === 0) {{
             ctx.fillStyle = "#0f172a";
             ctx.textAlign = "center";
-            ctx.font = `700 42px ${{fontSans}}`;
-            ctx.fillText(SCORE.title, CW / 2, MARGIN_TOP + 40);
+            ctx.font = `700 ${{compactPages ? 36 : 42}}px ${{fontSans}}`;
+            ctx.fillText(SCORE.title, CW / 2, MARGIN_TOP + (compactPages ? 34 : 40));
 
             ctx.fillStyle = "#475569";
-            ctx.font = `400 18px ${{fontSans}}`;
-            ctx.fillText(getModeSubtitle(showStaff, showLyrics), CW / 2, MARGIN_TOP + 72);
+            ctx.font = `400 ${{compactPages ? 16 : 18}}px ${{fontSans}}`;
+            ctx.fillText(getModeSubtitle(showStaff, showLyrics), CW / 2, MARGIN_TOP + (compactPages ? 62 : 72));
 
             ctx.textAlign = "left";
             ctx.fillStyle = "#1d4ed8";
             ctx.font = `700 17px ${{fontSans}}`;
-            ctx.fillText(`${{trState.badgeLabel}} · ${{SCORE.timeSignature.canonical}} · ♩ = ${{bpm}}`, MARGIN_X, MARGIN_TOP + 114);
+            const octTag = trState.octShift ? ` · ${{trState.octShift > 0 ? "+" : ""}}${{trState.octShift * 8}}va` : "";
+            ctx.fillText(`${{trState.badgeLabel}}${{octTag}} · ${{SCORE.timeSignature.canonical}} · ♩ = ${{bpm}}`, MARGIN_X, MARGIN_TOP + (compactPages ? 94 : 112));
 
             ctx.textAlign = "right";
             ctx.fillStyle = "#475569";
             ctx.font = `400 16px ${{fontSans}}`;
             const rightCredits = [SCORE.composer ? `曲：${{SCORE.composer}}` : "", SCORE.lyricist ? `詞：${{SCORE.lyricist}}` : ""].filter(Boolean).join(" · ");
-            ctx.fillText(rightCredits, CW - MARGIN_X, MARGIN_TOP + 114);
+            ctx.fillText(rightCredits, CW - MARGIN_X, MARGIN_TOP + (compactPages ? 94 : 112));
 
             ctx.strokeStyle = "#cbd5e1";
             ctx.lineWidth = 1.5;
             ctx.beginPath();
-            ctx.moveTo(MARGIN_X, MARGIN_TOP + 128);
-            ctx.lineTo(CW - MARGIN_X, MARGIN_TOP + 128);
+            ctx.moveTo(MARGIN_X, MARGIN_TOP + (compactPages ? 106 : 126));
+            ctx.lineTo(CW - MARGIN_X, MARGIN_TOP + (compactPages ? 106 : 126));
             ctx.stroke();
 
             ctx.textAlign = "left";
             ctx.fillStyle = "#334155";
-            ctx.font = `500 14px ${{fontSans}}`;
-            ctx.fillText(`Form: ${{SCORE.formSummary}}`, MARGIN_X, MARGIN_TOP + 152);
+            ctx.font = `500 13.5px ${{fontSans}}`;
+            const formStr = `Form: ${{SCORE.formSummary}}${{showDiagrams ? "  ·  (附和弦指法對照)" : ""}}`;
+            ctx.fillText(formStr.slice(0, 108), MARGIN_X, MARGIN_TOP + (compactPages ? 128 : 149));
           }} else {{
-            ctx.fillStyle = "#475569";
-            ctx.font = `600 16px ${{fontSans}}`;
+            // Crisp musician Running Header on Page 2+ so loose A4 sheets never get mixed up!
+            ctx.fillStyle = "#0f172a";
+            ctx.font = `700 16px ${{fontSans}}`;
             ctx.textAlign = "left";
-            ctx.fillText(`${{SCORE.title}} — ${{trState.keyLabel}}`, MARGIN_X, MARGIN_TOP + 18);
+            ctx.fillText(`${{SCORE.title}}`, MARGIN_X, MARGIN_TOP + 18);
+
+            const titleW = ctx.measureText(SCORE.title).width;
+            ctx.fillStyle = "#1d4ed8";
+            ctx.font = `600 15px ${{fontSans}}`;
+            ctx.fillText(`  ·  ${{trState.keyLabel}}${{trState.deltaSemi !== 0 ? ` (${{trState.deltaSemi > 0 ? "+" : ""}}${{trState.deltaSemi}})` : ""}} · ${{SCORE.timeSignature.canonical}} · ♩=${{bpm}}`, MARGIN_X + titleW, MARGIN_TOP + 18);
+
+            // Spread orientation cue (L/R) + prominent Page N/Total
+            const spreadSide = (pIdx % 2 === 0) ? "左頁 L" : "右頁 R";
             ctx.textAlign = "right";
-            ctx.fillText(`Page ${{pIdx + 1}} / ${{totalPages}}`, CW - MARGIN_X, MARGIN_TOP + 18);
-            ctx.strokeStyle = "#e2e8f0";
-            ctx.lineWidth = 1;
+            ctx.fillStyle = "#475569";
+            ctx.font = `700 16px ${{fontSans}}`;
+            ctx.fillText(`${{spreadSide}}  ·  第 ${{pIdx + 1}} / ${{totalPages}} 頁`, CW - MARGIN_X, MARGIN_TOP + 18);
+
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 1.2;
             ctx.beginPath();
             ctx.moveTo(MARGIN_X, MARGIN_TOP + 28);
             ctx.lineTo(CW - MARGIN_X, MARGIN_TOP + 28);
@@ -3262,36 +4031,87 @@ ${{measuresXML}}  </part>
           }}
 
           for (const item of pagePlans[pIdx]) {{
-            ctx.drawImage(item.sys.img, MARGIN_X, item.y, item.sys.drawW, item.sys.drawH);
+            const img = imgBySysIdx.get(item.meta.sysIdx);
+            if (img) {{
+              const xOff = MARGIN_X + (CONTENT_W - item.drawW) / 2;
+              ctx.drawImage(img, xOff, item.y, item.drawW, item.drawH);
+            }}
           }}
 
-          ctx.fillStyle = "#64748b";
-          ctx.font = `400 14px ${{fontSans}}`;
-          if (pIdx === totalPages - 1 && SCORE.footerNote) {{
-            ctx.textAlign = "left";
-            ctx.fillText(SCORE.footerNote, MARGIN_X, CH - 34);
-          }}
-          ctx.textAlign = "right";
-          ctx.fillText(`${{pIdx + 1}} / ${{totalPages}}`, CW - MARGIN_X, CH - 34);
+          // Bottom Footer: Courtesy V.S. Next-Page Turn Cue on Pages 1 .. N-1!
+          const footerY = CH - 34;
+          if (pIdx < totalPages - 1) {{
+            const cue = buildTurnCueInfo(pagePlans[pIdx + 1], showLyrics);
+            const boxY = CH - 72;
+            const boxH = 38;
+            ctx.fillStyle = "#eff6ff";
+            ctx.strokeStyle = "#93c5fd";
+            ctx.lineWidth = 1.5;
+            ctx.fillRect(MARGIN_X, boxY, CONTENT_W - 118, boxH);
+            ctx.strokeRect(MARGIN_X, boxY, CONTENT_W - 118, boxH);
 
-          jpegPages.push({{ bytes: dataUrlToU8(canvas.toDataURL("image/jpeg", 0.92)), w: CW, h: CH }});
+            ctx.fillStyle = "#1d4ed8";
+            ctx.fillRect(MARGIN_X, boxY, 108, boxH);
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "center";
+            ctx.font = `700 14px ${{fontSans}}`;
+            ctx.fillText("翻頁預告 V.S.", MARGIN_X + 54, boxY + 24);
+
+            if (cue) {{
+              ctx.textAlign = "left";
+              ctx.fillStyle = "#0f172a";
+              ctx.font = `700 14px ${{fontSans}}`;
+              const secPrefix = `第${{pIdx + 2}}頁 ${{cue.barLabel}}${{cue.section ? ` [${{cue.section}}]` : ""}}  `;
+              ctx.fillText(secPrefix, MARGIN_X + 120, boxY + 24);
+              const preW = ctx.measureText(secPrefix).width;
+              ctx.fillStyle = "#1d4ed8";
+              ctx.font = `700 14.5px ${{fontMono}}`;
+              const chordText = cue.chords ? `${{cue.chords}}  ` : "";
+              ctx.fillText(chordText, MARGIN_X + 120 + preW, boxY + 24);
+              const chW = ctx.measureText(chordText).width;
+              if (cue.lyric) {{
+                ctx.fillStyle = "#334155";
+                ctx.font = `500 14px ${{fontSans}}`;
+                ctx.fillText(cue.lyric, MARGIN_X + 120 + preW + chW, boxY + 24);
+              }}
+            }}
+
+            // High-contrast bottom-right page turn badge for dim stage readability
+            ctx.fillStyle = "#0f172a";
+            ctx.textAlign = "right";
+            ctx.font = `700 18px ${{fontSans}}`;
+            ctx.fillText(`${{pIdx + 1}} / ${{totalPages}} →`, CW - MARGIN_X, boxY + 25);
+          }} else {{
+            ctx.fillStyle = "#64748b";
+            ctx.font = `400 14px ${{fontSans}}`;
+            if (SCORE.footerNote) {{
+              ctx.textAlign = "left";
+              ctx.fillText(SCORE.footerNote, MARGIN_X, footerY);
+            }}
+            ctx.fillStyle = "#0f172a";
+            ctx.font = `700 16px ${{fontSans}}`;
+            ctx.textAlign = "right";
+            ctx.fillText(`${{pIdx + 1}} / ${{totalPages}} · Fine`, CW - MARGIN_X, footerY);
+          }}
+
+          jpegPages.push({{ bytes: dataUrlToU8(canvas.toDataURL("image/jpeg", 0.95)), w: CW, h: CH }});
         }}
 
         const pdfBytes = buildPdfFromJpegPages(jpegPages);
         const modeTag = showStaff ? "Staff" : (currentOverlay === "jianpu" ? "Jianpu" : currentOverlay === "notes" ? "Notes" : "Chords");
         const keySlug = trState.tonic.replace("#", "sharp").replace("b", "flat");
-        triggerDownload(new Blob([pdfBytes], {{ type: "application/pdf" }}), `${{SCORE.fileSlug}}_${{keySlug}}_${{modeTag}}.pdf`);
+        triggerDownload(new Blob([pdfBytes], {{ type: "application/pdf" }}), `${{SCORE.fileSlug}}_${{keySlug}}_${{modeTag}}_${{totalPages}}p.pdf`);
       }} catch (err) {{
         console.error("PDF generation failed:", err);
         alert("PDF 生成失敗，請改用 Print 按鈕另存 PDF。\\n" + err.message);
       }} finally {{
         btn.disabled = false;
-        lbl.textContent = origText;
+        lbl.textContent = `下載 PDF (${{plannedPages.length || 1}}頁)`;
       }}
     }}
 
     // =========================================================================
-    // 7. EVENT WIRING
+    // 7. EVENT WIRING (PEDAL / KEYBOARD / SWIPE / STAGE MODE / AUTO-SCROLL)
     // =========================================================================
     function setTranspose(val) {{
       transposeSemi = Math.max(-6, Math.min(6, val));
@@ -3303,6 +4123,18 @@ ${{measuresXML}}  </part>
       octaveShift = Math.max(-2, Math.min(2, val));
       populateTransposeSelect();
       renderScore();
+    }}
+
+    function setViewMode(mode) {{
+      if (!["scroll", "page", "spread"].includes(mode)) return;
+      viewMode = mode;
+      if (typeof document.querySelectorAll === "function") {{
+        document.querySelectorAll(".view-btn[data-view]").forEach((b) => {{
+          b.classList.toggle("active", b.getAttribute("data-view") === viewMode);
+        }});
+      }}
+      if (viewMode !== "scroll") stopAutoScrollLoop();
+      applyCurrentViewDOM();
     }}
 
     document.getElementById("sel-transpose").addEventListener("change", (e) => {{
@@ -3319,19 +4151,69 @@ ${{measuresXML}}  </part>
       renderScore();
     }});
 
-    // Keyboard shortcuts: Space = Play/Pause, Esc = Stop (always accessible without scrolling!)
+    // Keyboard & Bluetooth Foot-Pedal shortcuts (AirTurn / PageFlip emit ArrowLeft/Right or PageUp/PageDown!)
     if (typeof window.addEventListener === "function") {{
       window.addEventListener("keydown", (e) => {{
         const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
         if (e.code === "Space") {{
           e.preventDefault();
-          togglePlayback();
-        }} else if (e.code === "Escape" && isPlaying) {{
+          const chkAuto = document.getElementById("chk-autoscroll");
+          if (!isPlaying && chkAuto && chkAuto.checked) {{
+            stopAutoScrollLoop();
+          }} else {{
+            togglePlayback();
+          }}
+        }} else if (e.code === "Escape") {{
+          if (isPlaying) {{
+            e.preventDefault();
+            stopPlayback();
+          }} else if (isStageMode) {{
+            e.preventDefault();
+            toggleStageMode(false);
+          }} else {{
+            stopAutoScrollLoop();
+          }}
+        }} else if (e.code === "ArrowRight" || e.code === "PageDown") {{
           e.preventDefault();
-          stopPlayback();
+          stepPage(1);
+        }} else if (e.code === "ArrowLeft" || e.code === "PageUp") {{
+          e.preventDefault();
+          stepPage(-1);
+        }} else if (e.code === "Home" && viewMode !== "scroll") {{
+          e.preventDefault();
+          goToPage(0);
+        }} else if (e.code === "End" && viewMode !== "scroll") {{
+          e.preventDefault();
+          goToPage(Math.max(0, plannedPages.length - 1));
+        }} else if (e.key === "f" || e.key === "F") {{
+          e.preventDefault();
+          toggleStageMode();
+        }} else if (e.key === "p" || e.key === "P") {{
+          e.preventDefault();
+          const order = ["scroll", "page", "spread"];
+          setViewMode(order[(order.indexOf(viewMode) + 1) % order.length]);
         }}
       }});
+    }}
+
+    // Touch swipe page-turn support for iPad / tablets
+    const scoreSurfEl = document.getElementById("score-surface");
+    if (scoreSurfEl && typeof scoreSurfEl.addEventListener === "function") {{
+      let touchStartX = 0, touchStartY = 0;
+      scoreSurfEl.addEventListener("touchstart", (e) => {{
+        if (!e.touches || !e.touches.length) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }}, {{ passive: true }});
+      scoreSurfEl.addEventListener("touchend", (e) => {{
+        if (viewMode === "scroll" || !e.changedTouches || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {{
+          stepPage(dx < 0 ? 1 : -1);
+        }}
+      }}, {{ passive: true }});
     }}
 
     document.getElementById("rng-bpm").addEventListener("input", (e) => {{
@@ -3339,15 +4221,43 @@ ${{measuresXML}}  </part>
       renderScore();
     }});
 
-    document.querySelectorAll(".seg-btn").forEach((btn) => {{
+    document.querySelectorAll(".seg-btn[data-overlay]").forEach((btn) => {{
       btn.addEventListener("click", () => {{
         currentOverlay = btn.getAttribute("data-overlay");
-        document.querySelectorAll(".seg-btn").forEach(b => {{
+        document.querySelectorAll(".seg-btn[data-overlay]").forEach(b => {{
           b.classList.toggle("active", b.getAttribute("data-overlay") === currentOverlay);
         }});
         renderScore();
       }});
     }});
+
+    document.querySelectorAll(".view-btn[data-view]").forEach((btn) => {{
+      btn.addEventListener("click", () => setViewMode(btn.getAttribute("data-view")));
+    }});
+
+    const chkCompact = document.getElementById("chk-compact-pages");
+    if (chkCompact) chkCompact.addEventListener("change", renderScore);
+    const btnStage = document.getElementById("btn-stage");
+    if (btnStage) btnStage.addEventListener("click", () => toggleStageMode());
+    const chkAutoScroll = document.getElementById("chk-autoscroll");
+    if (chkAutoScroll) {{
+      chkAutoScroll.addEventListener("change", () => {{
+        if (chkAutoScroll.checked) {{
+          if (viewMode !== "scroll") setViewMode("scroll");
+          startAutoScrollLoop();
+        }} else {{
+          stopAutoScrollLoop();
+        }}
+      }});
+    }}
+    const bindClick = (id, fn) => {{ const n = document.getElementById(id); if (n) n.addEventListener("click", fn); }};
+    bindClick("btn-page-prev", () => stepPage(-1));
+    bindClick("btn-page-next", () => stepPage(1));
+    bindClick("btn-sticky-prev", () => stepPage(-1));
+    bindClick("btn-sticky-next", () => stepPage(1));
+    bindClick("tap-prev", () => stepPage(-1));
+    bindClick("tap-next", () => stepPage(1));
+    bindClick("turn-cue-banner", () => stepPage(1));
 
     document.getElementById("btn-play").addEventListener("click", togglePlayback);
     document.getElementById("btn-stop").addEventListener("click", stopPlayback);

@@ -64,6 +64,36 @@ L1: 過 門 轉 調 一 二 完
     assert 'id="chk-diagrams"' in html_out
     assert "drawKeySignatureChange" in html_out
     assert "resolveGuitarFrets" in html_out
+    # Musician page-turning, stage mode, and smart V.S. PDF pagination controls
+    assert 'data-view="scroll"' in html_out
+    assert 'data-view="page"' in html_out
+    assert 'data-view="spread"' in html_out
+    assert 'id="chk-compact-pages"' in html_out
+    assert 'id="chk-autoscroll"' in html_out
+    assert 'id="btn-stage"' in html_out
+    assert 'id="turn-cue-banner"' in html_out
+    assert 'id="section-nav"' in html_out
+    assert "planSmartPages" in html_out
+    assert "翻頁預告 V.S." in html_out
+
+
+def test_jianpu_strips_pipe_in_lyrics_and_rejects_dsml_xml() -> None:
+    import pytest
+
+    dsl = """
+Title: Pipe Lyric Test
+1=C 4/4 BPM=80
+[C] 1 2 3 5 | [G] 5 4 3 2 ||
+L: 一 二 三 四 | 五 六 七 八 |
+"""
+    score = parse_jianpu_text(dsl)
+    lyrics = [n.lyric for m in score.measures for n in m.notes]
+    assert lyrics == ["一", "二", "三", "四", "五", "六", "七", "八"]
+    assert "|" not in lyrics
+
+    garbage = '<｜DSML｜ invoke name="read_file">\n<｜DSML｜ parameter name="path">page_1.png</｜DSML｜ parameter>'
+    with pytest.raises(ValueError, match="No Jianpu measures found"):
+        parse_jianpu_text(garbage)
 
 
 def test_media_link_detectors_and_jianpu_image_discovery() -> None:
