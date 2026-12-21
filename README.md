@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Stdio%20Server-purple.svg)](#agent-harnesses--mcp)
 
-[繁體中文說明 (Traditional Chinese README)](README.zh-TW.md) · [9-Model × 20-Song Benchmark](BENCHMARK.md) · [Public-Domain Showcase (`docs/`)](docs/index.html)
+[繁體中文說明 (Traditional Chinese README)](README.zh-TW.md) · [10-Model × 20-Song Benchmark](BENCHMARK.md) · [Public-Domain Showcase (`docs/`)](docs/index.html)
 
 ---
 
@@ -111,7 +111,7 @@ uv run any2score fetch song.mp3 "https://tabs.ultimate-guitar.com/..." -w work/f
 
 ## Benchmark Summary (v2: 9 Models × 20 Songs, 100% Blind Text)
 
-We evaluated 9 models across 20 songs in 5 genres under strict pure-text blind parity (188 total runs). Full results & melody audit are in [BENCHMARK.md](BENCHMARK.md).
+We evaluated 10 models across 20 songs in 5 genres under strict pure-text blind parity (208 total runs). Full results & melody audit are in [BENCHMARK.md](BENCHMARK.md).
 
 | Model / Harness | Pass@1 | Pass@3 *(+AutoFix)* | Composite | Avg Latency | Key Finding |
 |---|---:|---:|---:|---:|---|
@@ -119,6 +119,7 @@ We evaluated 9 models across 20 songs in 5 genres under strict pure-text blind p
 | **Antigravity · Gemini Carbon (High)** | **100%** | **100%** | **95.8** | 182.6s | Highest lyric recall (87.2%) & 20/20 Pass@1 |
 | **Antigravity · Gemini Helium (High)** | 95% | **100%** | **95.7** | **43.9s** | 4.2× faster than Carbon; best daily speed/quality |
 | **Antigravity · Claude Opus 5.5 (Medium)** | 95% | **100%** | **95.7** | 108.7s | Exact Real Book melodies on jazz standards; discloses approximate pop melodies |
+| **Antigravity · Claude Sonnet 5.5 (Medium)** | 95% | **100%** | **95.2** | 34.6s | Fast, but script-generated melodies and 2 wrong keys (capo ignored) |
 | **Antigravity · Gemini Hydrogen (High)** | 95% | **100%** | **94.4\*** | 56.5s | Standard vocal Hiragana morae; 20/20 full melody |
 | **Pi · `kimi-k3.1-pro` (`--compact`)** | 20% | 75% → **95%** | **87.2** | 95.3s | #1 Pi quality (80.8% lyrics, 20/20 melody); AutoFix +20% |
 | **Pi · `deepseek-v4.1-flash` (`--compact`)** | **50%** | 95% | **87.0** | **66.1s** | Fastest Pi & highest Pi Pass@1; 83.9% exact chords |
