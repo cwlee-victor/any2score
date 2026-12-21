@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Stdio%20Server-purple.svg)](#agent-harnesses--mcp)
 
-[繁體中文說明 (Traditional Chinese README)](README.zh-TW.md) · [7-Model × 20-Song Benchmark](BENCHMARK.md) · [Public-Domain Showcase (`docs/`)](docs/index.html)
+[繁體中文說明 (Traditional Chinese README)](README.zh-TW.md) · [8-Model × 20-Song Benchmark](BENCHMARK.md) · [Public-Domain Showcase (`docs/`)](docs/index.html)
 
 ---
 
@@ -109,18 +109,20 @@ uv run any2score fetch song.mp3 "https://tabs.ultimate-guitar.com/..." -w work/f
 
 ---
 
-## Benchmark Summary (7 Models × 20 Songs)
+## Benchmark Summary (v2: 8 Models × 20 Songs, 100% Blind Text)
 
-We evaluated 7 models across 20 songs in 5 genres (148 total runs). Full results & analysis are in [BENCHMARK.md](BENCHMARK.md).
+We evaluated 8 models across 20 songs in 5 genres under strict pure-text blind parity (168 total runs). Full results & melody audit are in [BENCHMARK.md](BENCHMARK.md).
 
-| Model / Harness | Pass@1 | Pass@3 | Composite (20) | Avg Latency | Key Finding |
+| Model / Harness | Pass@1 | Pass@3 *(+AutoFix)* | Composite | Avg Latency | Key Finding |
 |---|---:|---:|---:|---:|---|
-| **Antigravity · Gemini Carbon (High)** | 100% | 100% | **96.3** | 239.9s | Highest lyric recall (87.3%) & musical polish |
-| **Antigravity · Gemini Neon (High)** | 100% | 100% | **95.3** | 93.5s | 5/5 modulations + 2/2 meter changes |
-| **Antigravity · Gemini Helium (High)** | 100% | 100% | **94.1\*** | **46.9s** | 5.1× faster than Carbon; best daily speed/quality |
-| **Pi · `deepseek-v4.1-flash` (`--compact`)** | 60% | 100% | 89.5 | 82.5s | Compact DSL saves **65% tokens & 43% latency** vs JSON |
-| **Pi · `kimi-k3.1-pro` (`--compact`)** | 20% | 65% → **100%\*** | 85.8 | 86.9s | Best Pi theory (90% key); `--auto-fix-beats` rescues 7/7 fails |
-| **Pi · `minimax-m4` (`--compact`)** | **85%** | 100% | 80.3 | 70.4s | Lowest tokens & highest Pi Pass@1; zero hallucinated melodies |
+| **Antigravity · Gemini Neon (High)** | **100%** | **100%** | **95.9** | 92.7s | #1 overall; 20/20 Pass@1, 2× faster than Carbon |
+| **Antigravity · Gemini Carbon (High)** | **100%** | **100%** | **95.8** | 182.6s | Highest lyric recall (87.2%) & 20/20 Pass@1 |
+| **Antigravity · Gemini Helium (High)** | 95% | **100%** | **95.7** | **43.9s** | 4.2× faster than Carbon; best daily speed/quality |
+| **Antigravity · Gemini Hydrogen (High)** | 95% | **100%** | **94.4\*** | 56.5s | Standard vocal Hiragana morae; 20/20 full melody |
+| **Pi · `kimi-k3.1-pro` (`--compact`)** | 20% | 75% → **95%** | **87.2** | 95.3s | #1 Pi quality (80.8% lyrics, 20/20 melody); AutoFix +20% |
+| **Pi · `deepseek-v4.1-flash` (`--compact`)** | **50%** | 95% | **87.0** | **66.1s** | Fastest Pi & highest Pi Pass@1; 83.9% exact chords |
+| **Pi · `minimax-m4` (`--compact`)** | 45% | 95% → **100%** | **81.2** | 82.5s | 100% pass w/ AutoFix; lowest input tokens |
+| **Pi · `grok-4.7` (`--compact`)** | 25% | 85% → **90%** | **74.7** | 138.9s | 500K output; 83.9 avg on passing 17 (2 tool-hallucination 0s) |
 
 ---
 

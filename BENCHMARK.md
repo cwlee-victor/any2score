@@ -1,38 +1,41 @@
-# any2score Multi-Model Benchmark (7 Models × 20 Songs = 148 Runs)
+# any2score Multi-Model Benchmark (v2: 8 Models × 20 Songs = 168 Runs)
 
-Empirical evaluation of **7 LLM models** across **20 multi-genre, multi-language songs** (Cantopop, Mandopop, J-Pop, Indie Rock, and Jazz Standards — including mid-score modulations, 6/8 & 3/4 meters, and pickup bars), plus an **8-run format A/B study** comparing **Compact Jianpu DSL** vs. raw **LeadSheet IR JSON**.
+Empirical evaluation of **8 LLM models** across **20 multi-genre, multi-language songs** (Cantopop, Mandopop, J-Pop, Indie Rock, and Jazz Standards — including mid-score modulations, 6/8 & 3/4 meters, and pickup bars) under **100% blind pure-text parity**, plus an **8-run format A/B study** comparing **Compact Jianpu DSL** vs. raw **LeadSheet IR JSON**.
 
-All scores were validated strictly by `any2score.validator` (exact rational `Fraction` measure durations, canonical chord parsing, pitch/tie integrity) and compiled into both interactive HTML5 scores and native MuseScore 4 `.mscz` files.
+All scores were strictly validated by `any2score.validator` (exact rational `Fraction` measure durations, canonical chord parsing, pitch/tie integrity), measured both **strict** and **with `--auto-fix-beats`**, and compiled into interactive HTML5 scores + native MuseScore 4 `.mscz` files.
 
 ---
 
-## 1. Test Corpus & Protocol
+## 1. Test Corpus & Blind Protocol
 
 - **20 Songs (5 genres × 4 tracks)**:
   - **Pop / CJK Ballads (4)**: *Letter to Myself* (Cantopop), *Light Years Away* (Mandopop), *Late Night* (Cantopop), *Suichuu Reflection* (J-Rock)
   - **Indie Rock (4)**: *Train to Beyond the Clouds*, *Daydream Blue*, *24-Hour Rock Party*, *Yearning of Life*
   - **J-Pop (4)**: *SAKURA*, *Arigatou* (`C → A♭ → C` modulation), *Blue Bird*, *YELL*
-  - **Cantopop / Mandopop Classics (4)**: *Lonely Christmas* (`6/8`, `C → D♭`), *Ten Years*, *Beneath Mount Fuji*, *King of Karaoke*
+  - **Cantopop / Mandopop Classics (4)**: *Lonely Christmas* (`C → D♭`), *Ten Years*, *Beneath Mount Fuji*, *King of Karaoke*
   - **Jazz Standards (4)**: *Frosty the Snowman*, *Autumn Leaves* (`Gm`), *Fly Me to the Moon* (`C`), *Blue Bossa* (`Cm → D♭ → Cm`)
-- **Blind Text Control**: Every model received identical normalized text `SourceBundle` inputs (chords + lyrics + key/time metadata) with up to 2 automated validation-repair retries (`Pass@3`).
+- **Strict Pure-Text Blind Parity**: All 8 models (4 Antigravity Gemini tiers + 4 Pi Agent models) received identical normalized pure-text source bundles — zero images, zero web search, zero cross-arm peeking — with up to 2 automated validation-repair retries (`Pass@3`).
 
 ---
 
-## 2. Leaderboard (20 Songs Full Set & 17-Song Pure-Text Slice)
+## 2. Leaderboard (8 Models × 20 Songs, 100% Blind Text)
 
-| Rank | Model / Harness | Pass@1 | Pass@3 | `.mscz` Compiled | Composite (20) | Pure-Text (17) | Key Acc. | Meter Acc. | Modulations | Lyric Recall | Avg / Median Latency | Pi Avg Tokens *(in / out / reasoning)* |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **#1** | **Antigravity · Gemini Carbon (High)** | **20/20 (100%)** | **20/20** | **20/20** | **96.3** | **96.7** | **100%** | **100%** | 4/5 *(blind max)* | **87.3%** | 239.9s / 223.0s | — |
-| **#2** | **Antigravity · Gemini Neon (High)** | **20/20 (100%)** | **20/20** | **20/20** | **95.3** | **95.9** | **100%** | **100%** | **5/5** *(+2/2 meter)* | 84.4% | 93.5s / 99.0s | — |
-| **#3** | **Antigravity · Gemini Hydrogen (High)** | **20/20 (100%)** | **20/20** | **20/20** | **94.3*** | **94.8*** | **100%** | **100%** | 4/5 *(blind max)* | 75.7%* | **58.6s / 52.5s** | — |
-| **#4** | **Antigravity · Gemini Helium (High)** | **20/20 (100%)** | **20/20** | **20/20** | **94.1*** | **94.5*** | **100%** | **100%** | 4/5 *(blind max)* | 75.4%* | **46.9s / 44.0s (Fastest)** | — |
-| **#5** | **Pi Agent · `deepseek-v4.1-flash`** | 12/20 (60%) | **20/20** | **20/20** | 89.5 | 89.7 | 70% | 95% | 0/5 | 67.7% | 82.5s / 56.6s | 4.6K / 15.1K / **11.9K** |
-| **#6** | **Pi Agent · `kimi-k3.1-pro`** | 4/20 (20%) | 13/20 → **20/20\*** | 13/20 → **20/20\*** | 85.8 | 87.1 | **90%** | 95% | 1/5 | **82.9%** | 86.9s / 85.2s | 8.5K / 8.4K / **1.9K** |
-| **#7** | **Pi Agent · `minimax-m4`** | **17/20 (85%)** | **20/20** | **20/20** | 80.3 | 79.6 | 80% | 95% | 1/5 | 78.3% | 70.4s / 58.7s | **2.1K / 7.0K / 4.5K** |
+| Rank | Model / Harness | Pass@1 | Pass@3 *(+AutoFix)* | `.mscz` Built | Composite (/100) | Exact Key *(+Rel)* | Modulations | Melody Mode | Lyric Recall | Avg / Median Latency | Pi Avg Tokens *(in / out / reasoning)* |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **#1** | **Antigravity · Gemini Neon (High)** | **20/20 (100%)** | **20/20** *(20)* | **20/20** | **95.9** | 85% *(90%)* | **4/5** *(blind max)* | **20/20** | 86.8% | 92.7s / 94.5s | — |
+| **#2** | **Antigravity · Gemini Carbon (High)** | **20/20 (100%)** | **20/20** *(20)* | **20/20** | **95.8** | 85% *(90%)* | **4/5** *(blind max)* | **20/20** | **87.2%** | 182.6s / 179.0s | — |
+| **#3** | **Antigravity · Gemini Helium (High)** | 19/20 (95%) | **20/20** *(20)* | **20/20** | **95.7** | 85% *(90%)* | **4/5** *(blind max)* | **20/20** | 86.5% | **43.9s / 43.5s (Fastest)** | — |
+| **#4** | **Antigravity · Gemini Hydrogen (High)** | 19/20 (95%) | **20/20** *(20)* | **20/20** | **94.4\*** | 85% *(90%)* | **4/5** *(blind max)* | **20/20** | 75.6%\* | **56.5s / 51.5s** | — |
+| **#5** | **Pi Agent · `kimi-k3.1-pro`** | 4/20 (20%) | 15/20 → **19/20** | 15/20 | **87.2** | **85% *(90%)*** | 1/5 | **20/20** | **80.8%** | 95.3s / 102.7s | 9.1K / 8.5K / **2.6K** |
+| **#6** | **Pi Agent · `deepseek-v4.1-flash`** | **10/20 (50%)** | **19/20** *(19)* | **19/20** | **87.0** | 80% *(80%)* | 0/5 | 18/20 | 73.1% | **66.1s / 55.9s** | 4.4K / 13.8K / 10.6K |
+| **#7** | **Pi Agent · `minimax-m4`** | 9/20 (45%) | **19/20** → **20/20** | **19/20** | **81.2** | 85% *(85%)* | **2/5** | 7/20 | 77.2% | 82.5s / 67.4s | **3.5K** / 9.6K / 6.4K |
+| **#8** | **Pi Agent · `grok-4.7`** | 5/20 (25%) | 17/20 → **18/20** | 17/20 | **74.7** *(83.9 on passing 17)* | 75% *(75%)* | 0/5 | 11/20 | 64.3% | 138.9s / 125.3s | 6.0K / 9.8K / 6.4K |
 
 > **Notes**:
-> - **\*Helium / Hydrogen Japanese Lyrics**: Both models converted J-Pop Kanji into standard vocal-score Hiragana morae (one kana per note), which caused the exact-Kanji string matcher to under-score them by ~6 points. Manually inspected musical quality is ~95.5, matching Neon/Carbon at **2×–5.1× faster speed**.
-> - **\*Kimi K3.1 Pro + `--auto-fix-beats`**: Kimi achieved the strongest music theory accuracy in the Pi group (90% key, 82.9% lyrics, and the only Pi model to catch the `C → A♭ → C` bridge modulation in *Arigatou*), scoring **93.3 avg** on passing tracks. Its 7 failures were strictly 1–2 beat-math slips per song; passing them through `any2score`'s deterministic `--auto-fix-beats` normalizer rescued **7/7 (100%)** into valid, compilable scores (`13/20 → 20/20`).
+> - **Blind Key Faithfulness**: All 4 Antigravity models were 20/20 faithful to the exact key written in the blind pure-text source files (3 reference tracks differed between original studio key and the blind guitar tab key, giving 85% vs the studio reference table).
+> - **\*Hydrogen Japanese Lyrics**: Hydrogen converted J-Pop Kanji into standard vocal-score Hiragana morae (one kana per note), reducing exact-Kanji string recall by ~1.2 composite points; Helium retained Kanji in v2 and jumped to **95.7** (within 0.2 of Neon/Carbon at **4.2× faster speed than Carbon**!).
+> - **`--auto-fix-beats` Impact**: Deterministic beat normalization lifted `kimi-k3.1-pro` from **75% → 95%** (15/20 → 19/20), `minimax-m4` from **95% → 100%** (19/20 → 20/20), and `grok-4.7` from **85% → 90%** (17/20 → 18/20).
+> - **`grok-4.7` Agentic Tool-Hallucination Finding**: On 2 songs whose scraped source text mentioned local file paths, `grok-4.7` emitted `"I'll inspect the source files..."` and stopped with 0 bars despite `--no-tools`. Across the 17 passing songs, `grok-4.7` averaged **83.9** (peaking at **97.9** on Indie Rock and **97.0** on Cantopop), but remained the slowest Pi model (**138.9s avg**) with 0/5 modulations.
 
 ---
 
@@ -42,21 +45,21 @@ Evaluated on 4 representative songs across two Pi Agent models (`deepseek-v4.1-f
 
 | Model × Format | Pass@1 | Pass@3 | Avg Latency | Total Output Tokens | Net Score Tokens (`out - reasoning`) | Composite |
 |---|---:|---:|---:|---:|---:|---:|
-| `deepseek` **Compact DSL** | **3/4 (75%)** | 4/4 | **70.1s (-43%)** | **13,918 (-50%)** | **3,030 (-65%)** | 89.5 |
-| `deepseek` Raw JSON | 1/4 (25%) | 4/4 | 123.8s | 28,106 | 8,543 | **93.0** |
-| `minimax` **Compact DSL** | **3/4 (75%)** | 4/4 | **79.7s (-25%)** | **7,750 (-51%)** | **3,158 (-75%)** | **78.3** |
-| `minimax` Raw JSON | 3/4 (75%) | 4/4 | 106.3s | 15,818 | 12,652 | 78.2 |
+| `deepseek` **Compact DSL** | **2/4 (50%)** | 3/4 | **102.8s (-17%)** | **20,299 (-28%)** | **2,178 (-75%)** | 71.8 *(1 truncation)* |
+| `deepseek` Raw JSON | 1/4 (25%) | **4/4** | 123.8s | 28,106 | 8,543 | **93.0** |
+| `minimax` **Compact DSL** | 2/4 (50%) | **4/4** | **95.9s (-10%)** | **11,510 (-27%)** | **3,531 (-72%)** | **81.6** |
+| `minimax` Raw JSON | **3/4 (75%)** | **4/4** | 106.3s | 15,818 | 12,652 | 78.2 |
 
-**Takeaway**: `--compact` cuts net score output tokens by **65%–75%** and latency by **25%–43%**, making long 100+ measure songs dramatically less prone to context/output truncation.
+**Takeaway**: `--compact` slashes net score output tokens by **72%–75%**, making long 100+ bar charts much cheaper and faster to generate.
 
 ---
 
 ## 4. Key Engineering Lessons Applied to `any2score`
 
-1. **Reasoning Budget Control**: Heavy reasoning models can exhaust a 16K output token limit inside `<think>` blocks on 100+ bar songs. Defaulting `PiAgentHarness` to `--thinking low` + concise planning instructions cut truncation dramatically.
-2. **Deterministic Beat Normalization (`--auto-fix-beats`)**: Fast models with strong harmony/lyric understanding (like `kimi-k3.1-pro`) frequently miss by a single 8th-note rest on measure 34 of a 90-bar chart. Optional `--auto-fix-beats` pads short bars with rests, trims excess trailing beats, and cleans dangling ties deterministically.
-3. **Minor-Key Jianpu Disambiguation**: Traditional numbered notation writes minor keys relative to the major tonic (`6` = minor tonic), whereas `1=Cm` maps `1` to `C`. When transcribing minor-key Jazz standards (`Gm`, `Cm`) via text-only LLMs, scientific pitch JSON or explicit minor-tonic rules avoid off-by-a-minor-third errors.
-4. **Zero-LLM Fast Path First**: Whenever you already have `.musicxml`, `.mxl`, `.mid`, or `.jianpu.txt`, `any2score build` bypasses LLMs completely (**0 tokens, <100ms**) and outputs the full interactive HTML5 gig sheet + smart A4 PDF directly.
+1. **Reasoning Budget Control**: Heavy reasoning models can exhaust a 16K output limit inside `<think>` blocks on 100+ bar songs (seen in `deepseek` on *Letter to Myself*). Defaulting `PiAgentHarness` to `--thinking low` + concise planning instructions mitigates truncation.
+2. **Deterministic Beat Normalization (`--auto-fix-beats`)**: Fast models with strong harmony/lyric fidelity (`kimi-k3.1-pro`) frequently miss by a single 8th rest in one bar of an 80-bar chart. `--auto-fix-beats` deterministically rescues `kimi` from **75% → 95%** and `minimax` to **100%**.
+3. **Strip Path Strings in Tool-Free Mode**: Agentic models (`grok-4.7`) may try to "inspect files" and abort if raw text mentions filesystem paths under `--no-tools`.
+4. **Zero-LLM Fast Path First**: Whenever you already have `.musicxml`, `.mxl`, `.mid`, or `.jianpu.txt`, `any2score build` skips LLMs entirely (**0 tokens, <100ms**) and outputs the full gig-ready HTML5 sheet + smart A4 PDF.
 
 ---
 
@@ -65,7 +68,8 @@ Evaluated on 4 representative songs across two Pi Agent models (`deepseek-v4.1-f
 | Use Case | Recommended Setup | Why |
 |---|---|---|
 | **Already have MusicXML / MIDI / Jianpu** | `any2score build file.musicxml -o gig.html` | **Zero LLM, zero API key, <100ms** |
-| **Daily AI Transcription (Speed × Quality)** | **Antigravity · Gemini Helium / Hydrogen** | 47–59s, 100% Pass@1, accurate melodies & modulations |
-| **Complex Modulations / Vision Jianpu PDFs** | **Antigravity · Gemini Neon (High)** | 5/5 modulations + 2/2 meter changes, strong multimodal vision |
-| **Automated Batch Chord/Lyric Charts (Pi)** | **Pi + `minimax-m4` (`--compact`)** | 85% Pass@1, lowest token usage, zero hallucinated melodies |
-| **Automated Full-Melody Charts (Pi)** | **Pi + `kimi-k3.1-pro` (`--compact --auto-fix-beats`)** | 90% key & 83% lyric accuracy, rescued to 100% validity |
+| **Daily AI Transcription (Speed × Quality)** | **Antigravity · Gemini Helium (High)** | **43.9s avg**, **95.7** composite (0.2 behind Neon/Carbon at 2.1×–4.2× speed) |
+| **Zero-Repair Flagship Precision** | **Antigravity · Gemini Neon (High)** | **#1 (95.9)**, 20/20 Pass@1, 4/4 blind modulations, 2× faster than Carbon |
+| **Pi Full-Melody Automation** | **Pi + `kimi-k3.1-pro` (`--compact --auto-fix-beats`)** | #1 Pi composite (**87.2**), 20/20 melody, 80.8% lyrics, 95% pass w/ AutoFix |
+| **Pi Fast / High Pass@1 Automation** | **Pi + `deepseek-v4.1-flash` (`--compact`)** | Fastest Pi (**66.1s**), highest Pi Pass@1 (50%), 83.9% exact chord recall |
+| **Pi Guaranteed-Pass Accompaniment** | **Pi + `minimax-m4` (`--compact --auto-fix-beats`)** | **20/20 (100%)** w/ AutoFix, 2/5 modulations, lowest input tokens |
