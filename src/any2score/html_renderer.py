@@ -305,6 +305,7 @@ def prepare_html_payload(
                 "rit": measure.rit,
                 "lyricTags": measure.lyric_tags,
                 "systemBreak": measure.system_break,
+                "autoFix": measure.auto_fix_note,
                 "barline": "final" if (measure.barline == "final" or (m_idx == len(score.measures) - 1 and not measure.repeat_end)) else measure.barline,
                 "chords": chords_out,
                 "notes": notes_out,
@@ -843,6 +844,95 @@ def render_interactive_html(
     }}
     .measure-hit:hover {{ fill: var(--score-highlight); }}
     .measure-hit.active-bar {{ fill: var(--score-highlight); }}
+    .measure-hit.autofix-bar {{
+      fill: rgba(245, 158, 11, 0.14);
+      stroke: rgba(217, 119, 6, 0.58);
+      stroke-width: 1.25;
+      stroke-dasharray: 4 2;
+    }}
+    .measure-hit.autofix-bar:hover {{ fill: rgba(245, 158, 11, 0.24); }}
+    .measure-hit.autofix-bar.active-bar {{
+      fill: rgba(245, 158, 11, 0.28);
+      stroke: #b45309;
+      stroke-width: 1.75;
+      stroke-dasharray: none;
+    }}
+    .autofix-badge {{ cursor: pointer; }}
+    .autofix-badge-bg {{ fill: #fef3c7; stroke: #f59e0b; stroke-width: 0.9; }}
+    .autofix-badge-text {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      fill: #92400e;
+    }}
+    .autofix-banner {{
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 14px;
+      border: 1px solid #fcd34d;
+      background: #fffbeb;
+      color: #92400e;
+      font-size: 12.5px;
+    }}
+    .autofix-banner.visible {{ display: flex; }}
+    .autofix-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+    .autofix-title {{
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+    .autofix-pills {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }}
+    .autofix-pill {{
+      height: 25px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid #f59e0b;
+      background: #ffffff;
+      color: #92400e;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }}
+    .autofix-pill:hover, .autofix-pill.active {{
+      background: #d97706;
+      color: #ffffff;
+      border-color: #d97706;
+    }}
+    .autofix-toggle {{
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid #f59e0b;
+      background: #ffffff;
+      color: #92400e;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .autofix-toggle:hover {{ background: #fef3c7; }}
+    .autofix-detail {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: #78350f;
+      background: rgba(254, 243, 199, 0.72);
+      border-radius: 6px;
+      padding: 5px 9px;
+      line-height: 1.45;
+    }}
     .chord-text {{
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
       font-weight: 700;
@@ -952,8 +1042,14 @@ def render_interactive_html(
     }}
     body.stage-mode .toolbar,
     body.stage-mode #chord-summary,
+    body.stage-mode #autofix-banner,
+    body.stage-mode .autofix-badge,
     body.stage-mode .score-footer {{
       display: none !important;
+    }}
+    body.stage-mode .measure-hit.autofix-bar {{
+      fill: transparent !important;
+      stroke: none !important;
     }}
     body.stage-mode .score-header {{
       padding-bottom: 6px;
@@ -1142,7 +1238,8 @@ def render_interactive_html(
       }}
       .systems-root.view-spread {{ display: flex !important; flex-direction: column !important; }}
       .spread-col {{ border: none !important; padding: 0 !important; }}
-      .spread-col-head, .page-tap-zone, .page-nav-bar, .turn-cue-banner {{ display: none !important; }}
+      .spread-col-head, .page-tap-zone, .page-nav-bar, .turn-cue-banner, #autofix-banner, .autofix-badge {{ display: none !important; }}
+      .measure-hit.autofix-bar {{ fill: transparent !important; stroke: none !important; }}
       .page-break-hint {{
         break-before: page;
         page-break-before: always;
@@ -1321,6 +1418,9 @@ def render_interactive_html(
     <!-- Section Quick-Jump Strip for Rehearsal & Live Navigation -->
     <div id="section-nav" class="no-print card section-nav" style="display:none"></div>
 
+    <!-- Auto-Fixed Bars Pre-Gig Review Banner (only visible when --auto-fix-beats modified bars) -->
+    <div id="autofix-banner" class="no-print card autofix-banner" role="status"></div>
+
     <!-- Main Sheet Music Surface -->
     <div id="score-surface" class="card score-surface">
       <header class="score-header">
@@ -1456,6 +1556,11 @@ def render_interactive_html(
         ukuleleTuning: "Standard G C E A",
         secJump: "Jump:",
         secJumpTitle: "Jump to {{name}} (m.{{bar}})",
+        autoFixBannerTitle: "⚠ {{n}} auto-repaired bar(s) — check rhythm before gig",
+        autoFixHide: "Hide markers",
+        autoFixShow: "Show markers",
+        autoFixPillTip: "Jump to m.{{bar}} — {{note}}",
+        autoFixHint: "Auto-fix pads/trims at bar end so bars compile cleanly; tap a bar pill to jump & verify placement (hidden in Stage Mode & PDF).",
         pageOf: "Page {{p}} / {{n}}",
         pagesRangeOf: "Pages {{a}}–{{b}} / {{n}}",
         pagesShort: "{{n}}p",
@@ -1556,6 +1661,11 @@ def render_interactive_html(
         ukuleleTuning: "標準調弦 G C E A",
         secJump: "段落跳轉：",
         secJumpTitle: "跳至 {{name}}（第 {{bar}} 小節）",
+        autoFixBannerTitle: "⚠ 偵測到 {{n}} 個自動修拍小節——上台前請覆核節奏",
+        autoFixHide: "隱藏標記",
+        autoFixShow: "顯示標記",
+        autoFixPillTip: "跳至第 {{bar}} 小節 — {{note}}",
+        autoFixHint: "自動修拍會在小節尾端補休止符或裁拍以確保可編譯；點擊小節編號可快速跳轉並覆核節奏位置（舞台模式與 PDF 會自動隱藏）。",
         pageOf: "第 {{p}} / {{n}} 頁",
         pagesRangeOf: "第 {{a}}–{{b}} / {{n}} 頁",
         pagesShort: "{{n}}頁",
@@ -1656,6 +1766,11 @@ def render_interactive_html(
         ukuleleTuning: "标准调弦 G C E A",
         secJump: "段落跳转：",
         secJumpTitle: "跳至 {{name}}（第 {{bar}} 小节）",
+        autoFixBannerTitle: "⚠ 检测到 {{n}} 个自动修拍小节——上台前请复核节奏",
+        autoFixHide: "隐藏标记",
+        autoFixShow: "显示标记",
+        autoFixPillTip: "跳至第 {{bar}} 小节 — {{note}}",
+        autoFixHint: "自动修拍会在小节尾端补休止符或裁拍以确保可编译；点击小节编号可快速跳转并复核节奏位置（舞台模式与 PDF 会自动隐藏）。",
         pageOf: "第 {{p}} / {{n}} 页",
         pagesRangeOf: "第 {{a}}–{{b}} / {{n}} 页",
         pagesShort: "{{n}}页",
@@ -2582,6 +2697,8 @@ def render_interactive_html(
     const barHitRects = new Map(); // bar.idx -> SVGRectElement
     const barToPageIdx = new Map(); // bar.idx -> pageIdx
     const barToSectionName = new Map(); // bar.idx -> section label
+    let showAutoFixMarks = true;
+    let selectedAutoFixBarIdx = null;
 
     async function syncWakeLock() {{
       const chkAuto = document.getElementById("chk-autoscroll");
@@ -2776,6 +2893,72 @@ def render_interactive_html(
         btn.addEventListener("click", () => jumpToBar(sec.barIdx));
         nav.appendChild(btn);
       }});
+    }}
+
+    function renderAutoFixBanner() {{
+      const banner = document.getElementById("autofix-banner");
+      if (!banner) return;
+      const fixedBars = SCORE.bars.filter((b) => Boolean(b.autoFix));
+      if (!fixedBars.length) {{
+        banner.classList.remove("visible");
+        banner.style.display = "none";
+        banner.innerHTML = "";
+        return;
+      }}
+      banner.style.display = "";
+      banner.classList.add("visible");
+      banner.innerHTML = "";
+
+      const head = document.createElement("div");
+      head.className = "autofix-head";
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "autofix-title";
+      titleSpan.textContent = t("autoFixBannerTitle", {{ n: fixedBars.length }});
+      head.appendChild(titleSpan);
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.id = "btn-toggle-autofix";
+      toggleBtn.type = "button";
+      toggleBtn.className = "autofix-toggle";
+      toggleBtn.textContent = showAutoFixMarks ? t("autoFixHide") : t("autoFixShow");
+      toggleBtn.addEventListener("click", () => {{
+        showAutoFixMarks = !showAutoFixMarks;
+        renderScore();
+      }});
+      head.appendChild(toggleBtn);
+      banner.appendChild(head);
+
+      const pillsWrap = document.createElement("div");
+      pillsWrap.className = "autofix-pills";
+      fixedBars.forEach((b) => {{
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "autofix-pill" + (selectedAutoFixBarIdx === b.idx ? " active" : "");
+        btn.setAttribute("data-autofix-bar", String(b.idx));
+        const deltaM = String(b.autoFix).match(/([+-][0-9.]+)/);
+        btn.textContent = deltaM ? `m.${{b.id}} (${{deltaM[1]}})` : `m.${{b.id}}`;
+        btn.title = t("autoFixPillTip", {{ bar: b.id, note: b.autoFix }});
+        btn.addEventListener("click", () => {{
+          selectedAutoFixBarIdx = b.idx;
+          renderAutoFixBanner();
+          jumpToBar(b.idx);
+        }});
+        pillsWrap.appendChild(btn);
+      }});
+      banner.appendChild(pillsWrap);
+
+      const detail = document.createElement("div");
+      detail.id = "autofix-detail";
+      detail.className = "autofix-detail";
+      const activeFixed = fixedBars.find((b) => b.idx === selectedAutoFixBarIdx);
+      if (activeFixed) {{
+        detail.textContent = `m.${{activeFixed.id}}: ${{activeFixed.autoFix}}`;
+      }} else if (fixedBars.length <= 3) {{
+        detail.textContent = fixedBars.map((b) => `m.${{b.id}}: ${{b.autoFix}}`).join("  ·  ");
+      }} else {{
+        detail.textContent = t("autoFixHint");
+      }}
+      banner.appendChild(detail);
     }}
 
     function jumpToBar(barIdx) {{
@@ -3320,15 +3503,44 @@ def render_interactive_html(
           const {{ bar, x0, x1, w }} = bl;
           const isFirst = idx === 0;
 
-          const hitTop = showStaff ? Math.min(44, STAFF_TOP - 28) : 28;
+          const hitTop = showStaff ? Math.min(30, STAFF_TOP - 42) : 24;
           const inLoop = loopEnabled && bar.id >= Math.min(loopA, loopB) && bar.id <= Math.max(loopA, loopB);
+          const isAutoFixed = showAutoFixMarks && Boolean(bar.autoFix);
+          const hitClasses = ["measure-hit"];
+          if (inLoop) hitClasses.push("loop-in");
+          if (isAutoFixed) hitClasses.push("autofix-bar");
           const hit = el("rect", {{
             x: x0 + 1, y: hitTop, width: Math.max(10, w - 2), height: Math.max(30, dynamicSysH - hitTop - 4),
-            rx: 5, class: inLoop ? "measure-hit loop-in" : "measure-hit"
+            rx: 5, class: hitClasses.join(" ")
           }});
+          if (isAutoFixed) {{
+            hit.appendChild(el("title", {{}}, `m.${{bar.id}} — auto-fix: ${{bar.autoFix}}`));
+          }}
           hit.addEventListener("click", () => startPlaybackFromBarIdx(bar.idx));
           svg.appendChild(hit);
           barHitRects.set(bar.idx, hit);
+
+          if (isAutoFixed) {{
+            const badgeLabel = w >= 110 ? `⚠ m.${{bar.id}} fix` : "⚠ fix";
+            const badgeW = Math.min(Math.max(40, badgeLabel.length * 6.4 + 10), Math.max(40, w - 8));
+            const bx = Math.max(x0 + 3, x1 - badgeW - 3);
+            const bg = el("g", {{ class: "autofix-badge" }});
+            bg.appendChild(el("title", {{}}, `m.${{bar.id}} — auto-fix: ${{bar.autoFix}}`));
+            bg.appendChild(el("rect", {{
+              x: bx, y: 5, width: badgeW, height: 15, rx: 3.5, class: "autofix-badge-bg"
+            }}));
+            bg.appendChild(el("text", {{
+              x: bx + badgeW / 2, y: 15.5, "text-anchor": "middle",
+              class: "autofix-badge-text", "font-size": 9.5
+            }}, badgeLabel));
+            bg.addEventListener("click", (ev) => {{
+              if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+              selectedAutoFixBarIdx = bar.idx;
+              renderAutoFixBanner();
+              jumpToBar(bar.idx);
+            }});
+            svg.appendChild(bg);
+          }}
 
           if (showLyrics && bar.lyricTags && isFirst) {{
             if (bar.lyricTags[0]) {{
@@ -3838,6 +4050,7 @@ def render_interactive_html(
         pdfLbl.textContent = t("pdfLabelPages", {{ n: plannedPages.length }});
       }}
       renderSectionNav();
+      renderAutoFixBanner();
       applyCurrentViewDOM();
     }}
 
@@ -4502,7 +4715,9 @@ ${{measuresXML}}  </part>
         `.jianpu-main {{ font-family: -apple-system, Helvetica, Arial, sans-serif; font-weight: 700; fill: #0f172a; }}`,
         `.note-main {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; fill: #0f172a; }}`,
         `.barnum-text {{ font-family: -apple-system, Helvetica, Arial, sans-serif; fill: #475569; }}`,
-        `.measure-hit {{ fill: transparent; }}`
+        `.measure-hit {{ fill: transparent; }}`,
+        `.measure-hit.autofix-bar {{ fill: transparent; stroke: none; }}`,
+        `.autofix-badge {{ display: none; }}`
       ].join("\\n");
       clone.insertBefore(styleEl, clone.firstChild);
 

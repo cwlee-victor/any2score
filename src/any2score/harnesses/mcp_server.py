@@ -18,7 +18,7 @@ from any2score.piano_arranger import PianoStyle
 from any2score.schema import ScoreSpec
 from any2score.sources.audio import transcribe_audio_to_score
 from any2score.sources.ingest import ingest_sources
-from any2score.sources.jianpu import auto_fix_beats, parse_jianpu_text
+from any2score.sources.jianpu import auto_fix_beats, get_auto_fix_summary, parse_jianpu_text
 from any2score.sources.score_import import DIRECT_SCORE_EXTS, import_score_file
 from any2score.transpose import transpose_score
 from any2score.validator import validate_score
@@ -190,6 +190,7 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "report": val.format_report(),
             "measures": len(score.measures),
             "key": score.key,
+            "auto_fixed_bars": get_auto_fix_summary(score),
         }
 
     if name == "any2score_import_score":
@@ -244,6 +245,7 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "valid": val.is_valid,
             "errors": [e.format() for e in val.errors],
             "warnings": [w.format() for w in val.warnings],
+            "auto_fixed_bars": get_auto_fix_summary(score),
             "report": val.format_report(),
         }
 
@@ -295,6 +297,7 @@ def dispatch_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "mscz_path": str(mscz_path.resolve()) if mscz_path else None,
             "pdf_path": str(pdf_path.resolve()) if pdf_path else None,
             "png_paths": png_paths,
+            "auto_fixed_bars": get_auto_fix_summary(score),
         }
 
     if name == "any2score_library":

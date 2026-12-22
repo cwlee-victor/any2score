@@ -21,7 +21,7 @@ from any2score.html_renderer import render_interactive_html
 from any2score.piano_arranger import generate_piano_accompaniment
 from any2score.schema import ChordEvent, MeasureSpec, NoteEvent, ScoreSpec
 from any2score.sources.audio import transcribe_audio_to_score
-from any2score.sources.jianpu import auto_fix_beats, parse_jianpu_text
+from any2score.sources.jianpu import auto_fix_beats, get_auto_fix_summary, parse_jianpu_text
 from any2score.sources.score_import import import_score_file, parse_midi_to_score
 from any2score.theory import parse_duration
 from any2score.validator import validate_score
@@ -108,11 +108,19 @@ def test_auto_fix_beats_pads_trims_and_cleans_ties() -> None:
     val = validate_score(broken)
     assert val.is_valid, val.format_report()
     assert len(broken.measures[0].chords) == 1  # out-of-bounds beat=5 removed
+    assert broken.measures[0].auto_fix_note and "padded +1" in broken.measures[0].auto_fix_note
+    assert broken.measures[1].auto_fix_note and "trimmed -1" in broken.measures[1].auto_fix_note
+    assert get_auto_fix_summary(broken) == fixes
 
     # Also test end-to-end through parse_jianpu_text(auto_fix_beats_flag=True)
-    dsl = "Title: FixTest\nKey: 1=C\nTime: 4/4\nTempo: 90\n[Verse]\n[C] 1 2 3 | [G] 5 5 5 5 5 ||\n"
+    # Note: bar 1 is full (4 beats) so bar 2 is NOT mistaken for a pickup measure
+    dsl = "Title: FixTest\nKey: 1=C\nTime: 4/4\nTempo: 90\n[Verse]\n[C] 1 2 3 4 | [Am] 1 2 3 | [G] 5 5 5 5 5 ||\n"
     parsed = parse_jianpu_text(dsl, auto_fix_beats_flag=True)
     assert validate_score(parsed).is_valid
+    assert parsed.measures[0].auto_fix_note is None
+    assert parsed.measures[1].auto_fix_note and "padded +1" in parsed.measures[1].auto_fix_note
+    assert parsed.measures[2].auto_fix_note and "trimmed -1" in parsed.measures[2].auto_fix_note
+    assert len(get_auto_fix_summary(parsed)) == 2
 
 
 def test_musicxml_and_mxl_roundtrip_import(tmp_path: Path) -> None:
@@ -423,7 +431,7 @@ elements.get("score-data").textContent = SCORE_JSON;
 
 global.document = {{
   documentElement: {{ lang: "en" }},
-  getElementById: (id) => elements.get(id) || null,
+  getElementById: (id) => elements.get(id) || makeEl(id),
   querySelectorAll: () => [],
   createElement: (tag) => makeEl("", tag),
   createElementNS: (_ns, tag) => makeEl("", tag),
@@ -494,3 +502,136 @@ def test_mcp_import_score_and_direct_build(tmp_path: Path) -> None:
         },
     )
     assert Path(built["html_path"]).exists()
+    assert built["auto_fixed_bars"] == []
+
+    # Verify MCP surfaces auto_fixed_bars when auto_fix_beats=True repairs measures
+    fixed_dsl = "Title: MCP Fix\nKey: 1=C\nTime: 4/4\nTempo: 90\n[Verse]\n[C] 1 2 3 4 | [G] 5 5 5 ||\n"
+    parsed_mcp = dispatch_tool_call(
+        "any2score_parse_jianpu",
+        {
+            "jianpu_text": fixed_dsl,
+            "title": "MCP Fix",
+            "output_json": str(tmp_path / "mcp_fix.json"),
+            "auto_fix_beats": True,
+        },
+    )
+    assert parsed_mcp["valid"] is True
+    assert len(parsed_mcp["auto_fixed_bars"]) == 1
+    assert "Bar 2:" in parsed_mcp["auto_fixed_bars"][0]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_auto_fix_markers_rendered_and_toggled_in_html(tmp_path: Path) -> None:
+    dsl = (
+        "Title: AutoFix HTML Check\n"
+        "Key: 1=C\n"
+        "Time: 4/4\n"
+        "Tempo: 96\n"
+        "[Verse]\n"
+        "[C] 1 2 3 4 | [Am] 6 5 3 | [F] 4 3 2 1 5 | [G] 5 - - - ||\n"
+    )
+    score = parse_jianpu_text(dsl, auto_fix_beats_flag=True)
+    assert len(get_auto_fix_summary(score)) == 2
+
+    html_out = render_interactive_html(score)
+    assert 'id="autofix-banner"' in html_out
+    assert "autofix-bar" in html_out
+
+    data_match = re.search(r'<script id="score-data" type="application/json">(.*?)</script>', html_out, re.DOTALL)
+    js_match = re.search(r'</script>\s*<script>(.*?)</script>\s*</body>', html_out, re.DOTALL)
+    assert data_match and js_match
+
+    harness = f"""
+const SCORE_JSON = {json.dumps(data_match.group(1))};
+const elements = new Map();
+function makeEl(id = "", tag = "div") {{
+  const cls = new Set();
+  const el = {{
+    id, tag,
+    value: id === "rng-bpm" ? "96" : (id === "sel-lang" ? "en" : "0"),
+    checked: id === "chk-staff" || id === "chk-lyrics",
+    textContent: "",
+    _innerHTML: "",
+    get innerHTML() {{ return this._innerHTML; }},
+    set innerHTML(v) {{ this._innerHTML = v; if (v === "") this.children = []; }},
+    title: "",
+    style: {{}},
+    attrs: {{}},
+    className: "",
+    classList: {{
+      add(c) {{ cls.add(c); }},
+      remove(c) {{ cls.delete(c); }},
+      toggle(c, f) {{ if (f === undefined) {{ cls.has(c) ? cls.delete(c) : cls.add(c); }} else if (f) cls.add(c); else cls.delete(c); }},
+      contains(c) {{ return cls.has(c); }},
+    }},
+    listeners: {{}},
+    children: [],
+    setAttribute(k, v) {{ this.attrs[k] = String(v); }},
+    getAttribute(k) {{ return this.attrs[k] ?? null; }},
+    appendChild(c) {{ this.children.push(c); return c; }},
+    querySelectorAll() {{ return []; }},
+    click() {{ if (this.listeners.click) this.listeners.click(); }},
+    addEventListener(ev, fn) {{ this.listeners[ev] = fn; }},
+  }};
+  if (id) elements.set(id, el);
+  return el;
+}}
+for (const id of [
+  "score-data", "sel-lang", "rng-bpm", "lbl-bpm", "lbl-key", "lbl-oct", "lbl-status",
+  "sticky-key-pill", "hdr-subtitle", "hdr-key-badge", "chk-staff", "chk-lyrics",
+  "chk-diagrams", "chk-follow", "chk-autoscroll", "chk-melody", "chk-chords", "chk-metro",
+  "chk-swing", "chk-loop", "inp-loop-a", "inp-loop-b", "chk-compact-pages", "btn-mscz",
+  "btn-pdf", "pdf-label", "chord-summary", "chord-diagrams", "roadmap-text", "footer-left",
+  "footer-right", "systems-root", "section-nav", "autofix-banner", "btn-stage"
+]) makeEl(id);
+elements.get("score-data").textContent = SCORE_JSON;
+
+global.document = {{
+  documentElement: {{ lang: "en" }},
+  getElementById: (id) => elements.get(id) || makeEl(id),
+  querySelectorAll: () => [],
+  createElement: (tag) => makeEl("", tag),
+  createElementNS: (_ns, tag) => makeEl("", tag),
+  body: {{ appendChild(){{}}, removeChild(){{}}, classList: {{ toggle(){{}} }} }},
+}};
+global.window = {{}};
+
+{js_match.group(1)}
+
+function countSvgAutoFix() {{
+  let rects = 0, badges = 0;
+  for (const wrap of elements.get("systems-root").children) {{
+    const svg = wrap.children[0];
+    if (!svg) continue;
+    for (const n of svg.children) {{
+      if (n.tag === "rect" && String(n.attrs.class || "").includes("autofix-bar")) rects++;
+      if (n.tag === "g" && String(n.attrs.class || "").includes("autofix-badge")) badges++;
+    }}
+  }}
+  return {{ rects, badges }};
+}}
+
+const banner = elements.get("autofix-banner");
+const initial = countSvgAutoFix();
+const bannerVisible = banner.classList.contains("visible");
+const pills = banner.children[1] ? banner.children[1].children.map(p => p.textContent) : [];
+const detailBefore = banner.children[2] ? banner.children[2].textContent : "";
+
+// Click the Hide markers toggle and ensure SVG marks disappear cleanly
+const toggleBtn = banner.children[0].children[1];
+toggleBtn.click();
+const afterHide = countSvgAutoFix();
+
+console.log(JSON.stringify({{ bannerVisible, pills, detailBefore, initial, afterHide }}));
+"""
+    script_file = tmp_path / "verify_autofix_html.mjs"
+    script_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run(["node", str(script_file)], check=False, capture_output=True, text=True, timeout=15)
+    assert proc.returncode == 0, f"Node failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    res = json.loads(proc.stdout.strip())
+    assert res["bannerVisible"] is True
+    assert res["pills"] == ["m.2 (+1)", "m.3 (-1)"]
+    assert "padded +1 beat rest" in res["detailBefore"]
+    assert "trimmed -1 excess" in res["detailBefore"]
+    assert res["initial"] == {"rects": 2, "badges": 2}
+    assert res["afterHide"] == {"rects": 0, "badges": 0}

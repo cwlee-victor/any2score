@@ -212,11 +212,19 @@ def _format_fraction_for_ir(frac: Fraction) -> float | str:
 
 
 def auto_fix_beats(score: ScoreSpec) -> list[str]:
-    """Deterministically pad short measures with rests or trim excess trailing beats to exact meter capacity."""
+    """Deterministically pad short measures with rests or trim excess trailing beats to exact meter capacity.
+
+    Records each repair directly on ``MeasureSpec.auto_fix_note`` so downstream renderers,
+    CLI logs, and MCP callers can highlight which bars require manual review before a gig.
+    """
     fixes: list[str] = []
     cur_ts = parse_time_signature(score.time_signature)
+    next_num = 0 if (score.measures and score.measures[0].pickup) else 1
 
-    for idx, meas in enumerate(score.measures):
+    for meas in score.measures:
+        bar_num = meas.number if meas.number is not None else next_num
+        next_num = bar_num + 1
+
         if meas.time_signature:
             cur_ts = parse_time_signature(meas.time_signature)
         cap = cur_ts.quarter_capacity
@@ -228,14 +236,15 @@ def auto_fix_beats(score: ScoreSpec) -> list[str]:
         if total == cap:
             continue
 
-        bar_num = meas.number if meas.number is not None else (idx + 1)
         if total < cap:
             gap = cap - total
             if meas.notes and meas.notes[-1].is_rest:
                 meas.notes[-1].duration = _format_fraction_for_ir(durs[-1] + gap)
             else:
                 meas.notes.append(NoteEvent(pitch="rest", duration=_format_fraction_for_ir(gap)))
-            fixes.append(f"Bar {bar_num}: padded +{float(gap):g} beat rest ({float(total):g} -> {float(cap):g})")
+            detail = f"padded +{float(gap):g} beat rest at bar end ({float(total):g} -> {float(cap):g})"
+            meas.auto_fix_note = detail
+            fixes.append(f"Bar {bar_num}: {detail}")
         else:
             excess = total - cap
             trimmed = Fraction(0, 1)
@@ -254,7 +263,9 @@ def auto_fix_beats(score: ScoreSpec) -> list[str]:
                         meas.notes[-1].tie = "stop"
                     trimmed += last_d - new_d
                     break
-            fixes.append(f"Bar {bar_num}: trimmed -{float(excess):g} excess beats ({float(total):g} -> {float(cap):g})")
+            detail = f"trimmed -{float(excess):g} excess beat(s) at bar end ({float(total):g} -> {float(cap):g})"
+            meas.auto_fix_note = detail
+            fixes.append(f"Bar {bar_num}: {detail}")
 
         # Filter any chords whose beat offset exceeds measure capacity
         meas.chords = [
@@ -276,6 +287,18 @@ def auto_fix_beats(score: ScoreSpec) -> list[str]:
             n.tie = "start" if n.tie == "continue" else None
 
     return fixes
+
+
+def get_auto_fix_summary(score: ScoreSpec) -> list[str]:
+    """Return formatted repair notes for all measures marked by ``auto_fix_beats``."""
+    summary: list[str] = []
+    next_num = 0 if (score.measures and score.measures[0].pickup) else 1
+    for meas in score.measures:
+        bar_num = meas.number if meas.number is not None else next_num
+        next_num = bar_num + 1
+        if meas.auto_fix_note:
+            summary.append(f"Bar {bar_num}: {meas.auto_fix_note}")
+    return summary
 
 
 def parse_jianpu_text(

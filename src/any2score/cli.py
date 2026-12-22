@@ -31,7 +31,7 @@ from any2score.piano_arranger import PianoStyle
 from any2score.schema import ScoreSpec
 from any2score.sources.audio import detect_audio_tools, transcribe_audio_to_score
 from any2score.sources.ingest import ingest_sources
-from any2score.sources.jianpu import auto_fix_beats, parse_jianpu_text
+from any2score.sources.jianpu import auto_fix_beats, get_auto_fix_summary, parse_jianpu_text
 from any2score.sources.score_import import DIRECT_SCORE_EXTS, import_score_file
 from any2score.transpose import transpose_score
 from any2score.validator import validate_score
@@ -212,6 +212,11 @@ def parse_jianpu_cmd(
         f"[green]Parsed Jianpu -> {output}[/green] "
         f"({score.title}, key={score.key}, time={score.time_signature}, {len(score.measures)} measures)"
     )
+    fixes = get_auto_fix_summary(score)
+    if fixes:
+        console.print(f"[yellow]Auto-fixed {len(fixes)} bar(s) — verify rhythm before gig:[/yellow]")
+        for f_line in fixes:
+            console.print(f"  [yellow]•[/yellow] {f_line}")
     if val.issues:
         console.print(val.format_report())
     if not val.is_valid:
@@ -324,6 +329,11 @@ def build(
             f"[cyan]{source_label}:[/cyan] {score.title} "
             f"(key={score.key}, time={score.time_signature}, tempo={score.tempo}, measures={len(score.measures)})"
         )
+    fixes = get_auto_fix_summary(score)
+    if fixes:
+        console.print(f"[yellow]Auto-fixed {len(fixes)} bar(s) — verify rhythm before gig:[/yellow]")
+        for f_line in fixes:
+            console.print(f"  [yellow]•[/yellow] {f_line}")
 
     if transpose != 0:
         score = transpose_score(score, transpose)
@@ -505,13 +515,15 @@ def generate(
         raise typer.Exit(code=1) from exc
 
     mode_str = f"{res.harness_name} (repairs={res.repair_attempts})"
+    fixes = get_auto_fix_summary(res.score)
     console.print(
         Panel.fit(
             f"[bold green]Done![/bold green] {res.score.title}\n"
             f"Harness  : {mode_str}\n"
             f"Key/Time : {res.score.key} | {res.score.time_signature} | {res.score.tempo} BPM\n"
             f"Measures : {len(res.score.measures)}\n"
-            f"IR JSON  : {res.score_json_path}\n"
+            + (f"Auto-Fix : [yellow]{len(fixes)} bar(s) — check HTML highlights[/yellow]\n" if fixes else "")
+            + f"IR JSON  : {res.score_json_path}\n"
             + (f"HTML App : {res.html_path}\n" if res.html_path else "")
             + (f"MuseScore: {res.export.mscz_path}\n" if res.export and res.export.mscz_path else "")
             + (f"PDF      : {res.export.pdf_path}\n" if res.export and res.export.pdf_path else "")

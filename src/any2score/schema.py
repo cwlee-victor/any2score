@@ -134,6 +134,10 @@ class MeasureSpec(BaseModel):
         description="Hint to start a new visual system at this measure.",
     )
     barline: Literal["normal", "double", "final"] = "normal"
+    auto_fix_note: str | None = Field(
+        default=None,
+        description="Optional diagnostic note recorded when --auto-fix-beats padded or trimmed this measure.",
+    )
     chords: list[ChordEvent] = Field(default_factory=list)
     notes: list[NoteEvent] = Field(default_factory=list)
 
