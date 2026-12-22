@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Stdio%20Server-purple.svg)](#agent-harnesses--mcp)
 
-[繁體中文說明 (Traditional Chinese README)](README.zh-TW.md) · [10-Model × 20-Song Benchmark](BENCHMARK.md) · [Public-Domain Showcase (`docs/`)](docs/index.html)
+[**Live Interactive Demo**](https://cwlee-victor.github.io/any2score/) · [繁體中文說明](README.zh-TW.md) · [10-Model × 20-Song Benchmark](BENCHMARK.md) · [Author Portfolio](https://cwlee-victor.github.io/)
 
 ---
 

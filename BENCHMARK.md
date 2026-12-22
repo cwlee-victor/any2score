@@ -14,7 +14,7 @@ All scores were strictly validated by `any2score.validator` (exact rational `Fra
   - **J-Pop (4)**: *SAKURA*, *Arigatou* (`C → A♭ → C` modulation), *Blue Bird*, *YELL*
   - **Cantopop / Mandopop Classics (4)**: *Lonely Christmas* (`C → D♭`), *Ten Years*, *Beneath Mount Fuji*, *King of Karaoke*
   - **Jazz Standards (4)**: *Frosty the Snowman*, *Autumn Leaves* (`Gm`), *Fly Me to the Moon* (`C`), *Blue Bossa* (`Cm → D♭ → Cm`)
-- **Strict Pure-Text Blind Parity**: All 8 models (4 Antigravity Gemini tiers + 4 Pi Agent models) received identical normalized pure-text source bundles — zero images, zero web search, zero cross-arm peeking — with up to 2 automated validation-repair retries (`Pass@3`).
+- **Strict Pure-Text Blind Parity**: All 10 models (6 Antigravity models + 4 Pi Agent models) received identical normalized pure-text source bundles — zero images, zero web search, zero cross-arm peeking — with up to 2 automated validation-repair retries (`Pass@3`).
 
 ---
 

@@ -2,7 +2,7 @@
 
 **將 MusicXML、MIDI、簡譜、網頁和弦譜與音頻，轉換為零 CDN、離線可用的現場互動 HTML5 樂譜與 MuseScore 4 檔案。**
 
-[English README](README.md) · [十模型 × 20 首完整評測報告 (BENCHMARK.md)](BENCHMARK.md) · [無版權示範歌本 (`docs/`)](docs/index.html)
+[**線上互動樂譜示範**](https://cwlee-victor.github.io/any2score/) · [English README](README.md) · [十模型 × 20 首完整評測報告 (BENCHMARK.md)](BENCHMARK.md) · [作者個人主站](https://cwlee-victor.github.io/)
 
 ---
 
@@ -26,7 +26,7 @@
 - **音頻轉主旋律與和弦（純 NumPy YIN ＋ Chroma 和弦偵測）**
   - 內建 FFT 加速 YIN 基頻追蹤、Chroma 模板和弦辨識、節拍／調性偵測與可選的 `yt-dlp` / `demucs` 人聲分離。
 - **省 65–75% Token 的 Compact Jianpu DSL ＋ `--auto-fix-beats`**
-  - `generate --compact` 大幅壓低輸出 Token 與延遲；選配 `--auto-fix-beats` 可自動補齊／裁剪模型偶發的小節半拍算數誤差（評測中將 `kimi-k3.1-pro` 過關率從 65% 直接拉升至 **100%**）。
+  - `generate --compact` 大幅壓低輸出 Token 與延遲；選配 `--auto-fix-beats` 可自動補齊／裁剪模型偶發的小節半拍算數誤差（評測中將 `kimi-k3.1-pro` 過關率從 75% 拉升至 **95%**、`minimax-m4` 拉升至 **100%**）。
 
 ---
 
