@@ -1,0 +1,22 @@
+Title: 茉莉花 (Auto-Fix Review Demo)
+Subtitle: Jiangsu Folk Song · Public Domain · Demo of --auto-fix-beats markers (m.3 +0.5 rest, m.7 -1 trim)
+Composer: Traditional Folk Song
+Key: 1=C
+Time: 4/4
+Tempo: 84
+
+[Verse]
+[C] 3 3/ 5/ 6/ 1'/ 1'/ 6/ | [F] 5 5/ 6/ [C] 5 - |
+L: 好 _ 一 朵 美 麗 的 茉 莉 _ 花
+[C] 3 3/ 5/ 6/ 1'/ 6/ | [G] 5 5/ 6/ [C] 5 - |
+L: 好 _ 一 朵 美 麗 茉 莉 _ 花
+
+[Chorus]
+[F] 5 5 5 3/ 5/ | [Dm7] 6 6 [G7] 5 - |
+L: 芬 芳 美 麗 _ 滿 枝 椏
+[C] 3 2/ 3/ 5 3/ 2/ 5 | [G7] 1 1/ 2/ [C] 1 - |
+L: 又 香 _ 又 白 _ 呀 人 人 _ 誇
+[Am7] 3 2/ 1/ 3 2/ 3/ | [Fmaj7] 5 6/ 1'/ [G7sus4] 5 - |
+L: 讓 我 _ 來 將 _ 你 摘 _ 下
+[C/G] 2 3/ 5/ [G7] 2/ 3/ 1/ 6,/ | [Dm7] 5, 6,/ 1/ [G7] 2 3/ 1/ | [Cadd9] 1 - - - ||
+L: 送 給 別 人 _ 家 _ 茉 莉 花 呀 茉 莉 花

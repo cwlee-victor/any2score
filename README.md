@@ -26,10 +26,18 @@ LLMs are surprisingly good at reading messy real-world music sources — guitar 
 **`any2score`** is designed as an **agent-native toolkit & MCP server** that turns your existing AI coding agent into a reliable sheet-music transcriber and engraver:
 
 - **Reuses Your Existing AI Agent (Zero Duplicate API Billing)**: Ships with auto-discovered `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, a pluggable harness CLI (`pi`, `antigravity`, `claude-code`, `codex`, `custom`, or local `Ollama` / `vLLM`), and a zero-dependency **Stdio MCP Server (`any2score mcp`)**.
-- **Strict Deterministic Verifier & Self-Repair Loop**: Agents never ship broken measures. `any2score validate` enforces exact rational `Fraction` bar durations, canonical chord syntax, pitch/key consistency, and tie pairing — with optional `--auto-fix-beats` deterministic repair.
+- **Strict Deterministic Verifier & Transparent Auto-Fix**: Agents never ship broken measures. `any2score validate` enforces exact rational `Fraction` bar durations, canonical chord syntax, pitch/key consistency, and tie pairing. Optional `--auto-fix-beats` repairs trailing off-beat bars **and records every fix onto `MeasureSpec.auto_fix_note`**, surfacing an amber pre-gig review banner + clickable bar jump pills in the HTML5 score (and `auto_fixed_bars` in CLI/MCP outputs) so musicians see exactly which bars to double-check before going on stage (hidden automatically in Stage Mode & A4 PDF).
 - **Token-Saving Compact Jianpu DSL (`--compact`)**: Slashes score output tokens by **72%–75%** vs raw JSON while remaining 100% deterministic to parse, preventing context/output truncation on 100+ bar songs.
 - **Multi-Source Grounding + Visual QA**: Agents can ingest web chord tabs (Ultimate Guitar, 91譜, Chord4, U-FRET, ChordPro), Jianpu webpages/images/PDFs, Spotify/YouTube metadata, and local audio (pure-NumPy YIN melody + Chroma chords), then visually inspect rendered PNGs before delivering the final score.
 - **Zero-CDN Gig-Ready Output**: Every validated LeadSheet IR compiles into a single offline HTML5 sheet music app (live transpose, Guitar/Ukulele diagrams, Treble/Bass clef, Web Audio playback, smart V.S. A4 PDF) plus native **MuseScore 4** (`.musicxml` / `.mscz` / `.pdf` / `.png` / `.mid`).
+
+<p align="center">
+  <a href="https://cwlee-victor.github.io/any2score/jasmine_flower_autofix_demo.html">
+    <img src="docs/assets/demo-autofix.png" alt="any2score pre-gig auto-fix review banner and highlighted repaired bars (Jasmine Flower, Public Domain)" width="860" />
+  </a>
+  <br />
+  <sub>Transparent <code>--auto-fix-beats</code> review UI (<a href="https://cwlee-victor.github.io/any2score/jasmine_flower_autofix_demo.html">try live demo</a>) — highlights trailing pad/trim bars before the gig and hides cleanly in Stage Mode &amp; A4 PDF.</sub>
+</p>
 
 > **Bonus — Zero-LLM Fast Path (<100ms)**: Already have `.musicxml`, `.mxl`, `.mid`, `.midi`, or `.jianpu.txt`? `any2score build <file> -o out/song.html` compiles them directly with zero tokens.
 

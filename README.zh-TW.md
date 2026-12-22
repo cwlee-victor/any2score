@@ -21,10 +21,18 @@ LLM 非常擅長解讀現實世界中雜亂無章的音樂來源（91譜、Ultim
 **`any2score`** 以 **Agent-Native 工具鏈＋MCP Server** 為核心，把你手上已經在用的 AI Agent 變成可靠的扒譜與製譜助手：
 
 - **無縫沿用現有 AI Agent（不重複付 API 費）**：內建自動發現的 `SKILL.md`、`CLAUDE.md`、`AGENTS.md`、可插拔 Harness 介面（`pi`、`antigravity`、`claude-code`、`codex`、`custom` 或本地 `Ollama`／`vLLM`），以及零依賴 **Stdio MCP Server（`any2score mcp`）**。
-- **嚴格確定性驗證與自動修復迴圈**：Agent 不會產出缺拍破譜。`any2score validate` 以有理數 `Fraction` 嚴格檢查每一小節拍數、和弦語法、音高調性與連結線，並可搭配 `--auto-fix-beats` 確定性補拍（10 模型評測中將 `kimi-k3.1-pro` 過關率由 75% 拉升至 **95%**、`minimax-m4` 拉升至 **100%**）。
+- **嚴格確定性驗證與透明自動修拍標記**：Agent 不會產出缺拍破譜。`any2score validate` 以有理數 `Fraction` 嚴格檢查每一小節拍數、和弦語法、音高調性與連結線；搭配 `--auto-fix-beats` 確定性修拍時（10 模型評測中將 `kimi-k3.1-pro` 過關率由 75% 拉升至 **95%**、`minimax-m4` 拉升至 **100%**），會把每一處小節尾端補拍／裁拍紀錄寫入 `MeasureSpec.auto_fix_note`，並於 HTML5 樂譜頂部與小節顯示琥珀色上台前覆核標記（舞台模式與 A4 PDF 自動隱藏），同時回傳給 CLI／MCP。
 - **省 72%–75% Token 的 Compact Jianpu DSL（`--compact`）**：大幅壓縮長曲目輸出 Token 與推理延遲，減少百小節長歌截斷風險。
 - **多源輸入與視覺自檢**：Agent 可一站式擷取網頁和弦譜、簡譜網頁／圖片／PDF、Spotify／YouTube 中繼資料，以及純 NumPy **YIN 主旋律＋Chroma 和弦**音頻分析，出譜後再視覺檢視匯出的 PNG 確認排版無誤。
 - **零 CDN 單檔互動 HTML5 成品**：驗證通過的 LeadSheet IR 會確定性編譯成單檔離線可用的 HTML5 樂譜（即時移調、吉他／烏克麗麗指法圖、高低音譜號、Web Audio 試聽、`V.S.` 智慧 A4 翻譜 PDF）及原生 **MuseScore 4** 檔案（`.musicxml`／`.mscz`／`.pdf`／`.png`／`.mid`）。
+
+<p align="center">
+  <a href="https://cwlee-victor.github.io/any2score/jasmine_flower_autofix_demo.html">
+    <img src="docs/assets/demo-autofix.png" alt="any2score 自動修拍上台前覆核橫幅與小節標記示範（茉莉花，公開領域）" width="860" />
+  </a>
+  <br />
+  <sub>透明的 <code>--auto-fix-beats</code> 上台前覆核標記（<a href="https://cwlee-victor.github.io/any2score/jasmine_flower_autofix_demo.html">線上互動試玩</a>）——清楚標示尾端補拍／裁拍小節，進入舞台模式或匯出 A4 PDF 時自動隱藏。</sub>
+</p>
 
 > **附加能力 — 零 LLM 直轉快路徑（<100ms）**：若手上已經有現成 `.musicxml`、`.mxl`、`.mid`、`.midi` 或 `.jianpu.txt`，亦可直接用 `any2score build` 免 Token 即時編譯。
 
