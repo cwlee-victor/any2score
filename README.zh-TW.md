@@ -4,6 +4,14 @@
 
 [**線上互動樂譜示範**](https://cwlee-victor.github.io/any2score/) · [English README](README.md) · [十模型 × 20 首 Agent 實測評測 (BENCHMARK.md)](BENCHMARK.md) · [作者個人主站](https://cwlee-victor.github.io/)
 
+<p align="center">
+  <a href="https://cwlee-victor.github.io/any2score/jasmine_flower.html">
+    <img src="docs/assets/demo-jasmine.png" alt="any2score 離線互動 HTML5 樂譜成品示範（茉莉花，公開領域）" width="860" />
+  </a>
+  <br />
+  <sub>由 <code>any2score</code> 編譯的零 CDN 單檔離線互動 HTML5 樂譜（無版權民歌示範）——點擊直接試玩即時移調、吉他／烏克麗麗指法圖、Web Audio 試聽與 A4 PDF 匯出。</sub>
+</p>
+
 ---
 
 ## 為什麼專為 AI Agent 設計？

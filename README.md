@@ -9,6 +9,14 @@
 
 [**Live Interactive Demo**](https://cwlee-victor.github.io/any2score/) · [繁體中文說明](README.zh-TW.md) · [10-Model × 20-Song Agent Benchmark](BENCHMARK.md) · [Author Portfolio](https://cwlee-victor.github.io/)
 
+<p align="center">
+  <a href="https://cwlee-victor.github.io/any2score/amazing_grace.html">
+    <img src="docs/assets/demo-score.png" alt="any2score interactive offline HTML5 sheet music output (Amazing Grace, Public Domain)" width="860" />
+  </a>
+  <br />
+  <sub>Zero-CDN offline HTML5 output compiled by <code>any2score</code> (Public Domain demo) — click to try live transpose, horn presets, Web Audio playback, A4 PDF, and MuseScore export.</sub>
+</p>
+
 ---
 
 ## Built for AI Agents
