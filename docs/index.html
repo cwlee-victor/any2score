@@ -3,32 +3,80 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>any2score Songbook Hub (3 score(s))</title>
+  <title>any2score — AI-Agent-Native Sheet Music Pipeline &amp; Live Showcase</title>
+  <meta name="description" content="AI-agent-native sheet music pipeline for Claude Code, Antigravity, Codex, Cursor (MCP), Pi Agent, and local LLMs. Try live offline HTML5 interactive sheet music demos." />
   <style>
     :root {
-      --bg: #f8fafc; --card: #ffffff; --fg: #0f172a; --muted: #64748b;
-      --border: #e2e8f0; --primary: #1d4ed8; --primary-soft: rgba(29, 78, 216, 0.1);
+      --bg: #f8fafc; --card: #ffffff; --fg: #0f172a; --fg-sub: #334155; --muted: #64748b;
+      --border: #e2e8f0; --primary: #1d4ed8; --primary-hover: #1e40af;
+      --primary-soft: rgba(29, 78, 216, 0.09); --ok: #15803d; --ok-soft: rgba(21, 128, 61, 0.10);
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; background: var(--bg); color: var(--fg);
-      font-family: "PingFang TC", "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+      line-height: 1.55;
     }
-    .wrap { max-width: 1060px; margin: 0 auto; padding: 28px 18px 48px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 18px; }
-    h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
-    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 24px 18px 56px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 18px;
+    }
+    .back-link {
+      font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--muted);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .back-link:hover { color: var(--primary); }
+    .hero-banner {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 22px 24px; margin-bottom: 22px; position: relative; overflow: hidden;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+    }
+    .hero-banner::before {
+      content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+      background: linear-gradient(90deg, #1d4ed8, #6366f1);
+    }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono);
+      font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+      background: var(--primary-soft); color: var(--primary); margin-bottom: 10px;
+    }
+    h1 { margin: 0; font-size: clamp(24px, 3.6vw, 32px); font-weight: 800; letter-spacing: -0.025em; }
+    .hero-desc { margin: 8px 0 14px; font-size: 14px; color: var(--fg-sub); max-width: 820px; }
+    .pillar-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+    .pill {
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600; padding: 4px 9px;
+      border-radius: 8px; background: #f1f5f9; color: var(--fg-sub); border: 1px solid var(--border);
+    }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .cmd-strip {
+      margin-top: 14px; padding: 10px 13px; border-radius: 10px;
+      background: #0f172a; color: #e2e8f0; font-family: var(--mono); font-size: 12px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      overflow-x: auto;
+    }
+    .cmd-strip code { color: #93c5fd; }
+    .cmd-label { font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .sec-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .sec-head h2 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
     .controls {
-      display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px;
-      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+      display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px;
     }
     .search {
-      flex: 1 1 260px; height: 36px; padding: 0 12px; border-radius: 8px;
+      flex: 1 1 240px; height: 35px; padding: 0 12px; border-radius: 8px;
       border: 1px solid var(--border); font-size: 13px; color: var(--fg);
     }
     .sel {
-      height: 36px; padding: 0 10px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--card); font-size: 13px; font-weight: 600;
+      height: 35px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--card); font-size: 12.5px; font-weight: 600;
     }
     .grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;
@@ -39,7 +87,7 @@
       box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); transition: transform 120ms ease, box-shadow 120ms ease;
     }
     .song-card:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07); }
-    .song-title { font-size: 18px; font-weight: 800; color: var(--fg); text-decoration: none; }
+    .song-title { font-size: 18px; font-weight: 800; color: var(--fg); }
     .song-title:hover { color: var(--primary); }
     .song-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
     .badges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -48,33 +96,60 @@
       background: var(--primary-soft); color: var(--primary);
     }
     .badge-muted { background: #f1f5f9; color: #475569; font-weight: 600; }
-    .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); }
+    .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
     .btn {
-      display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 8px;
-      font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border);
-      background: #f8fafc; color: var(--fg);
+      display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px;
+      border-radius: 8px; font-size: 12.5px; font-weight: 600; border: 1px solid var(--border);
+      background: #f8fafc; color: var(--fg); cursor: pointer; transition: opacity 120ms ease, background 120ms ease;
     }
+    .btn:hover { background: #eef2f7; }
     .btn-primary { background: var(--primary); color: #ffffff; border-color: var(--primary); }
-    .btn:hover { opacity: 0.9; }
+    .btn-primary:hover { background: var(--primary-hover); }
     .empty { text-align: center; padding: 48px 16px; color: var(--muted); font-size: 14px; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header>
+    <div class="topbar">
+      <a class="back-link" href="https://cwlee-victor.github.io/" id="back-portfolio">← cwlee-victor.github.io</a>
+      <select id="hub-lang" class="sel" style="height:30px;font-size:12px;" aria-label="Language">
+        <option value="en">EN</option>
+        <option value="zh-Hant">繁中</option>
+        <option value="zh-Hans">简中</option>
+      </select>
+    </div>
+
+    <section class="hero-banner">
+      <div class="eyebrow" id="hero-eyebrow">AI-Agent-Native · Stdio MCP Server · Multi-Harness</div>
+      <h1 id="hub-title">any2score</h1>
+      <p class="hero-desc" id="hero-desc">
+        Give your AI coding agent (Antigravity, Claude Code, Codex, Cursor via MCP, Pi Agent, or local Ollama/vLLM) the tools to transcribe web chord charts, Jianpu images/PDFs, Spotify/YouTube links, and audio into strictly validated offline HTML5 gig sheet music &amp; MuseScore 4 scores.
+      </p>
+      <div class="pillar-row">
+        <span class="pill">SKILL.md / CLAUDE.md / AGENTS.md</span>
+        <span class="pill">Stdio MCP (`any2score mcp`)</span>
+        <span class="pill">Rational Beat Verifier + Repair Loop</span>
+        <span class="pill">Compact DSL (-75% Tokens)</span>
+        <span class="pill">10-Model × 20-Song Benchmark</span>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/cwlee-victor/any2score" target="_blank" rel="noopener" id="btn-repo">GitHub Repository ↗</a>
+        <a class="btn" href="https://github.com/cwlee-victor/any2score/blob/main/BENCHMARK.md" target="_blank" rel="noopener" id="btn-bench">10-Model Agent Benchmark ↗</a>
+        <a class="btn" href="https://github.com/cwlee-victor/any2score/releases/tag/v0.2.0" target="_blank" rel="noopener">v0.2.0 Release ↗</a>
+      </div>
+      <div class="cmd-strip">
+        <span class="cmd-label" id="cmd-label">Agent Quickstart</span>
+        <code>uv run any2score mcp &nbsp;# or: uv run any2score generate &lt;url|img|audio&gt; -o song.html --compact --auto-fix-beats</code>
+      </div>
+    </section>
+
+    <div class="sec-head">
       <div>
-        <h1 id="hub-title">any2score Songbook</h1>
-        <div id="hub-sub" class="sub">Interactive Sheet Music · Live Transpose · Guitar/Ukulele Chords · Web Audio · PDF &amp; MuseScore Export</div>
+        <h2 id="demo-title">Live Compiled Output Showcase (Public Domain)</h2>
+        <div id="hub-sub" class="sub">Zero-CDN single-file HTML5 scores generated by any2score — try live transpose, Guitar/Ukulele diagrams, Bass/Treble clef, Web Audio &amp; V.S. A4 PDF.</div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <div class="badge" id="song-count">3 score(s)</div>
-        <select id="hub-lang" class="sel" style="height:30px;font-size:12px;" aria-label="Language">
-          <option value="en">EN</option>
-          <option value="zh-Hant">繁中</option>
-          <option value="zh-Hans">简中</option>
-        </select>
-      </div>
-    </header>
+      <div class="badge" id="song-count">3 / 3 score(s)</div>
+    </div>
 
     <div class="controls">
       <input id="q" class="search" type="search" placeholder="Search title, composer, key..." />
@@ -90,14 +165,20 @@
     <div id="empty" class="empty" style="display:none;">No matching scores found.</div>
   </div>
 
-  <script id="library-data" type="application/json">[{"htmlHref": "amazing_grace.html", "title": "Amazing Grace", "subtitle": "Traditional Hymn (New Britain, 1835) · Public Domain Demo", "composer": "Traditional (Virginia Harmony, 1831)", "lyricist": "John Newton (1779)", "key": "G", "timeSignature": "3/4", "tempo": 76, "measures": 49, "melodyMode": "melody", "msczHref": null, "pdfHref": null, "xmlHref": null}, {"htmlHref": "jasmine_flower.html", "title": "茉莉花 (Jasmine Flower)", "subtitle": "江蘇民歌 · 示範簡譜", "composer": "傳統民歌", "lyricist": "", "key": "C", "timeSignature": "4/4", "tempo": 84, "measures": 13, "melodyMode": "melody", "msczHref": null, "pdfHref": null, "xmlHref": null}, {"htmlHref": "minuet_in_g.html", "title": "Minuet in G Major (BWV Anh. 114)", "subtitle": "Notebook for Anna Magdalena Bach (1725) · Public Domain Demo", "composer": "Christian Petzold (attr. J.S. Bach)", "lyricist": "", "key": "G", "timeSignature": "3/4", "tempo": 116, "measures": 32, "melodyMode": "melody", "msczHref": null, "pdfHref": null, "xmlHref": null}]</script>
+  <script id="library-data" type="application/json">[{"htmlHref": "amazing_grace.html", "title": "Amazing Grace", "subtitle": "Traditional Hymn (New Britain, 1835) · Public Domain Demo", "composer": "Traditional (Virginia Harmony, 1831)", "lyricist": "John Newton (1779)", "key": "G", "timeSignature": "3/4", "tempo": 76, "measures": 49, "melodyMode": "melody", "msczHref": null, "pdfHref": null, "xmlHref": null}, {"htmlHref": "jasmine_flower.html", "title": "茉莉花 (Jasmine Flower)", "subtitle": "江蘇民歌 · Compact Jianpu DSL Demo", "composer": "傳統民歌", "lyricist": "", "key": "C", "timeSignature": "4/4", "tempo": 84, "measures": 13, "melodyMode": "melody", "msczHref": null, "pdfHref": null, "xmlHref": null}, {"htmlHref": "minuet_in_g.html", "title": "Minuet in G Major (BWV Anh. 114)", "subtitle": "Notebook for Anna Magdalena Bach (1725) · Public Domain Demo", "composer": "Christian Petzold (attr. J.S. Bach)", "lyricist": "", "key": "G", "timeSignature": "3/4", "tempo": 116, "measures": 32, "melodyMode": "melody", "msczHref": null, "pdfHref": null, "xmlHref": null}]</script>
   <script>
   (function () {
     const SONGS = JSON.parse(document.getElementById("library-data").textContent);
     const HUB_I18N = {
       en: {
-        title: "any2score Songbook",
-        sub: "Interactive Sheet Music · Live Transpose · Guitar/Ukulele Chords · Web Audio · PDF & MuseScore Export",
+        eyebrow: "AI-Agent-Native · Stdio MCP Server · Multi-Harness",
+        title: "any2score",
+        desc: "Give your AI coding agent (Antigravity, Claude Code, Codex, Cursor via MCP, Pi Agent, or local Ollama/vLLM) the tools to transcribe web chord charts, Jianpu images/PDFs, Spotify/YouTube links, and audio into strictly validated offline HTML5 gig sheet music & MuseScore 4 scores.",
+        btnRepo: "GitHub Repository ↗",
+        btnBench: "10-Model Agent Benchmark ↗",
+        cmdLabel: "Agent Quickstart",
+        demoTitle: "Live Compiled Output Showcase (Public Domain)",
+        sub: "Zero-CDN single-file HTML5 scores generated by any2score — try live transpose, Guitar/Ukulele diagrams, Bass/Treble clef, Web Audio & V.S. A4 PDF.",
         searchPh: "Search title, composer, lyricist, key...",
         allKeys: "All Keys",
         allModes: "All Formats",
@@ -111,8 +192,14 @@
         lyr: "Lyrics: "
       },
       "zh-Hant": {
-        title: "any2score 個人歌本",
-        sub: "互動式五線譜 · 即時移調 · 吉他/烏克麗麗指法 · Web Audio 試聽 · PDF / MuseScore 匯出",
+        eyebrow: "專為 AI Agent 打造 · Stdio MCP Server · 多 Harness 支援",
+        title: "any2score",
+        desc: "為你的 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor MCP、Pi Agent 或本機 Ollama／vLLM）配備扒譜與編譯工具鏈：讀取網頁和弦譜、簡譜圖片／PDF、Spotify／YouTube 連結與音頻，經嚴格有理數節拍驗證迴圈輸出單檔離線互動 HTML5 現場譜與 MuseScore 4 譜檔。",
+        btnRepo: "GitHub 原始碼 ↗",
+        btnBench: "10 模型 Agent 實測評測 ↗",
+        cmdLabel: "Agent 快速啟動",
+        demoTitle: "線上編譯成品示範（無版權公開領域）",
+        sub: "由 any2score 編譯的零 CDN 單檔互動 HTML5 樂譜——可直接試玩即時移調、吉他／烏克麗麗指法、高低音譜號、Web Audio 試聽與 V.S. 智慧 A4 PDF。",
         searchPh: "搜尋歌名、歌手、詞曲作者、調性...",
         allKeys: "所有調性",
         allModes: "所有譜種",
@@ -126,8 +213,14 @@
         lyr: "詞："
       },
       "zh-Hans": {
-        title: "any2score 个人歌本",
-        sub: "交互式五线谱 · 实时移调 · 吉他/尤克里里指法 · Web Audio 试听 · PDF / MuseScore 导出",
+        eyebrow: "专为 AI Agent 打造 · Stdio MCP Server · 多 Harness 支持",
+        title: "any2score",
+        desc: "为你的 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor MCP、Pi Agent 或本地 Ollama／vLLM）配备扒谱与编译工具链：读取网页和弦谱、简谱图片／PDF、Spotify／YouTube 链接与音频，经严格有理数节拍校验修复循环输出单文件离线交互 HTML5 现场谱与 MuseScore 4 谱档。",
+        btnRepo: "GitHub 源码 ↗",
+        btnBench: "10 模型 Agent 实测评测 ↗",
+        cmdLabel: "Agent 快速启动",
+        demoTitle: "在线编译成品示范（无版权公有领域）",
+        sub: "由 any2score 编译的零 CDN 单文件交互 HTML5 乐谱——可直接体验实时移调、吉他／尤克里里指法、高低音谱号、Web Audio 试听与 V.S. 智能 A4 PDF。",
         searchPh: "搜索歌名、歌手、词曲作者、调性...",
         allKeys: "所有调性",
         allModes: "所有谱种",
@@ -166,7 +259,13 @@
     function applyHubLang() {
       const L = HUB_I18N[lang] || HUB_I18N.en;
       document.documentElement.lang = lang;
+      document.getElementById("hero-eyebrow").textContent = L.eyebrow;
       document.getElementById("hub-title").textContent = L.title;
+      document.getElementById("hero-desc").textContent = L.desc;
+      document.getElementById("btn-repo").textContent = L.btnRepo;
+      document.getElementById("btn-bench").textContent = L.btnBench;
+      document.getElementById("cmd-label").textContent = L.cmdLabel;
+      document.getElementById("demo-title").textContent = L.demoTitle;
       document.getElementById("hub-sub").textContent = L.sub;
       document.getElementById("q").placeholder = L.searchPh;
       keySel.options[0].textContent = L.allKeys;

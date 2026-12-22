@@ -1,117 +1,138 @@
 # any2score
 
-**Turn MusicXML, MIDI, Jianpu, web chord charts, and audio into gig-ready, zero-CDN offline HTML5 sheet music & MuseScore 4 scores.**
+**AI-Agent-Native Sheet Music Pipeline — give Claude Code, Antigravity, Codex, Cursor (MCP), Pi Agent, or local LLMs the tools to turn web chord charts, Jianpu images/PDFs, Spotify/YouTube links, and audio into verified interactive HTML5 gig sheets & MuseScore 4 scores.**
 
+[![MCP Compatible](https://img.shields.io/badge/MCP-Stdio%20Server-purple.svg)](#connect-your-ai-agent)
+[![Agent Harnesses](https://img.shields.io/badge/Agents-Claude%20Code%20%7C%20Antigravity%20%7C%20Codex%20%7C%20Pi-blue.svg)](#agent-harnesses--mcp)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![MCP Compatible](https://img.shields.io/badge/MCP-Stdio%20Server-purple.svg)](#agent-harnesses--mcp)
 
-[**Live Interactive Demo**](https://cwlee-victor.github.io/any2score/) · [繁體中文說明](README.zh-TW.md) · [10-Model × 20-Song Benchmark](BENCHMARK.md) · [Author Portfolio](https://cwlee-victor.github.io/)
-
----
-
-## Why `any2score`?
-
-Most sheet music workflows force you to choose between static PDFs (painful to transpose or flip on an iPad) and heavy desktop notation software. **`any2score`** compiles any source into a **single self-contained HTML5 file** that works 100% offline on desktop, iPad, or stage tablets — plus native **MuseScore 4** (`.musicxml` / `.mscz`) and **smart A4 PDFs**.
-
-### Works Two Ways: Zero-LLM (Instant) or AI-Assisted (Any Agent / LLM)
-
-- **⚡ Zero-LLM Direct Mode (0 API keys, <100ms)**: Drop in any `.musicxml`, `.mxl`, `.mid`, `.midi`, or `.jianpu.txt` and immediately get an interactive gig sheet with live transpose, Guitar/Ukulele chord diagrams, Bass/Treble clef toggle, Web Audio playback, and smart V.S. A4 PDF export.
-- **🤖 Multi-Harness AI Mode (Web / Images / PDFs / Audio)**: Feed web chord charts (Ultimate Guitar, 91譜, Chord4, U-FRET, ChordPro), Jianpu images/PDFs/webpages, Spotify/YouTube links, or local audio (`.wav`/`.mp3`/`.m4a`), and let your existing coding agent (**Pi Agent**, **Claude Code**, **Antigravity**, **Codex**, **Cursor via MCP**) or **self-hosted LLM (Ollama / vLLM)** transcribe it into validated melody + chords + lyrics.
+[**Live Interactive Demo**](https://cwlee-victor.github.io/any2score/) · [繁體中文說明](README.zh-TW.md) · [10-Model × 20-Song Agent Benchmark](BENCHMARK.md) · [Author Portfolio](https://cwlee-victor.github.io/)
 
 ---
 
-## Highlights for Working Musicians
+## Built for AI Agents
 
-- **Zero-CDN Single-File HTML5 App**: Works completely offline on macOS, Windows, Linux, iPadOS, and Android.
-- **Fixed Base Key + Live Transpose (`-6..+7`) + Octave (`-2..+2`)**: Instant diatonic respelling across staff, chord symbols, guitar/ukulele diagrams, Web Audio playback, PDF, and MusicXML export.
-- **Transposing Instrument Presets & Clef Switching**: One-click **`Concert C` / `B♭ (+2)` / `E♭ (-3)` / `F (+7)`** presets for trumpet, clarinet, sax, and horn, plus live **Treble (`𝄞`) / Bass (`𝄢`) Clef** toggle.
-- **Guitar (6-string) & Ukulele (4-string) Chord Diagrams**: Auto-generated open & movable barre fingerings that update live as you transpose.
-- **Gig-Ready Page Turning & Stage Mode**:
-  - Switch between **Scroll** (with A4 break markers), **1-Page**, and **2-Page Open-Book Spread**.
-  - **Smart Musical Pagination & `V.S.` Turn Cues**: Avoids orphan section headers, prefers breaks on rests/long notes, and prints next-page **`V.S.`** lookahead bars (measure #, section, transposed chords, opening lyrics) in both the browser and A4 PDF.
-  - **Compact Pages** toggle (often fits 3-page charts onto a 2-page zero-turn spread!), **Section Quick-Jump pills**, **Stage Mode (`F`)** with **Screen Wake Lock**, **Hands-Free BPM Auto-Scroll**, touch swipe, and **Bluetooth Foot-Pedal (`←/→`, `PgUp/PgDn`)** support.
-- **Sample-Accurate Web Audio Player**: Sticky 1-click Play/Pause/Stop bar, **A–B Loop**, **Jazz Swing**, Metronome, Melody/Chords mute, and strictly non-overlapping pickup-bar scheduling.
-- **Multilingual UI (`EN / 繁中 / 简中`)**: Auto-detects browser locale with a live toolbar switcher.
-- **MuseScore 4 & Voice-Led Piano Arranger**: Exports clean `.musicxml` / `.mscz` / `.pdf` / `.png` / `.mid`, with `lead-sheet` or `piano-vocal` layouts in **`ballad`**, **`arpeggio`**, **`block`**, **`jazz`** (walking bass + Charleston comping), and **`bossa`** styles.
-- **Built-In Pure-NumPy Audio Analyzer**: FFT-accelerated **YIN pitch tracking** + **Chroma chord recognition** + tempo/key detection + optional `yt-dlp` / `demucs` vocal separation.
+LLMs are surprisingly good at reading messy real-world music sources — guitar tab pages, photographed Jianpu sheets, multi-key chord charts, lyrics, and audio pitch/chord contours — **if and only if you give them a deterministic compiler and strict verification loop**.
+
+**`any2score`** is designed as an **agent-native toolkit & MCP server** that turns your existing AI coding agent into a reliable sheet-music transcriber and engraver:
+
+- **Reuses Your Existing AI Agent (Zero Duplicate API Billing)**: Ships with auto-discovered `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, a pluggable harness CLI (`pi`, `antigravity`, `claude-code`, `codex`, `custom`, or local `Ollama` / `vLLM`), and a zero-dependency **Stdio MCP Server (`any2score mcp`)**.
+- **Strict Deterministic Verifier & Self-Repair Loop**: Agents never ship broken measures. `any2score validate` enforces exact rational `Fraction` bar durations, canonical chord syntax, pitch/key consistency, and tie pairing — with optional `--auto-fix-beats` deterministic repair.
+- **Token-Saving Compact Jianpu DSL (`--compact`)**: Slashes score output tokens by **72%–75%** vs raw JSON while remaining 100% deterministic to parse, preventing context/output truncation on 100+ bar songs.
+- **Multi-Source Grounding + Visual QA**: Agents can ingest web chord tabs (Ultimate Guitar, 91譜, Chord4, U-FRET, ChordPro), Jianpu webpages/images/PDFs, Spotify/YouTube metadata, and local audio (pure-NumPy YIN melody + Chroma chords), then visually inspect rendered PNGs before delivering the final score.
+- **Zero-CDN Gig-Ready Output**: Every validated LeadSheet IR compiles into a single offline HTML5 sheet music app (live transpose, Guitar/Ukulele diagrams, Treble/Bass clef, Web Audio playback, smart V.S. A4 PDF) plus native **MuseScore 4** (`.musicxml` / `.mscz` / `.pdf` / `.png` / `.mid`).
+
+> **Bonus — Zero-LLM Fast Path (<100ms)**: Already have `.musicxml`, `.mxl`, `.mid`, `.midi`, or `.jianpu.txt`? `any2score build <file> -o out/song.html` compiles them directly with zero tokens.
 
 ---
 
-## 5-Second Quickstart (Zero API Keys!)
+## Connect Your AI Agent
+
+### 1. Install Once
 
 ```bash
 git clone https://github.com/cwlee-victor/any2score.git
 cd any2score
 uv sync --extra dev
-
-# 1. Build an interactive HTML5 score directly from Jianpu, MusicXML, MXL, or MIDI (0 tokens!)
-uv run any2score build examples/jasmine_flower.jianpu.txt -o out/jasmine.html --no-mscz
-uv run any2score build examples/amazing_grace.json -o out/amazing_grace.html --no-mscz
-uv run any2score build path/to/any_song.musicxml -o out/song.html --no-mscz
-uv run any2score build path/to/any_song.mid -o out/midi_song.html --no-mscz
-
-# 2. Build a searchable local Songbook Hub (out/index.html)
-uv run any2score library
-
-# 3. Check your local environment (MuseScore 4, audio tools, harnesses)
 uv run any2score doctor
 ```
 
-> Install [MuseScore 4](https://musescore.org/) to also embed native `.mscz` files and batch-export `--pdf`, `--png`, `--mid`, or `--mp3`.
+### 2. Use Directly Inside Antigravity, Claude Code, or Codex
+
+- **Antigravity**: Open the repository — Antigravity automatically discovers `.agents/skills/any2score/SKILL.md` and `AGENTS.md`. Just ask:
+  > *"Transcribe `https://...` (or this Jianpu image / audio file) into an interactive HTML5 score in C with melody, chords, and lyrics."*
+- **Claude Code**: Auto-reads `CLAUDE.md`, or register the local MCP server in one command:
+  ```bash
+  uv run any2score harness config claude-code --write
+  ```
+- **Codex CLI**: Auto-reads `AGENTS.md`, or print MCP/harness wiring with `uv run any2score harness config codex`.
+
+### 3. Add as an MCP Server (Cursor, Claude Desktop, Any MCP Client)
+
+`any2score mcp` starts a zero-dependency Stdio JSON-RPC 2.0 MCP server exposing `any2score_fetch`, `any2score_transcribe_audio`, `any2score_parse_jianpu`, `any2score_import_score`, `any2score_validate`, `any2score_build`, `any2score_library`, and `any2score_doctor`:
+
+```json
+{
+  "mcpServers": {
+    "any2score": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/any2score", "any2score", "mcp"]
+    }
+  }
+}
+```
+
+### 4. Autonomous CLI Pipeline (Pi Agent / Any LLM API / Self-Hosted Ollama)
+
+```bash
+# Default Pi Agent harness with token-saving Compact DSL & deterministic beat repair
+uv run any2score generate "https://tabs.ultimate-guitar.com/..." -o out/song.html --compact --auto-fix-beats --pdf
+
+# Use Claude Code or Codex CLI as the backing agent harness
+uv run any2score generate work/source.txt -o out/song.html --harness claude-code --compact
+
+# Run 100% locally against Ollama / vLLM / LM Studio (OpenAI-compatible)
+uv run any2score generate work/source.txt -o out/song.html \
+  --harness direct --provider openai-compatible \
+  --base-url http://localhost:11434/v1 --model qwen2.5 --compact --auto-fix-beats
+
+# Ground an agent with local audio (YIN melody + Chroma chords) + web chord fusion
+uv run any2score fetch song.mp3 "https://..." -w work/fusion
+uv run any2score transcribe-audio song.wav -o work/song.json --bpm 120 --key C
+```
 
 ---
 
-## Architecture
+## Agent Pipeline Architecture
 
 ```text
-  MusicXML / MXL / MIDI / Jianpu DSL ──────────────┐ (Zero-LLM Fast Path, <100ms)
-                                                   ▼
-  Web Chords / Jianpu PDF·Img / Audio ──► [ Pluggable Agent Harness / MCP ] ──► LeadSheet IR (ScoreSpec)
-                                           (Pi · Claude Code · Antigravity       strict Fraction validator
-                                            Codex · Direct API · Ollama)         + optional --auto-fix-beats
-                                                   │
-                 ┌─────────────────────────────────┼─────────────────────────────────┐
-                 ▼                                 ▼                                 ▼
-     Interactive HTML5 App (.html)        MusicXML 4.0 + Piano Arranger       Songbook Hub (index.html)
-     (SVG · Transpose · Clef · Uke/Gtr    (lead-sheet | piano-vocal:          Searchable local library
-      Web Audio · V.S. A4 PDF · i18n)      ballad/arpeggio/block/jazz/bossa)  & GitHub Pages showcase
-                                                   │
-                                                   ▼
-                                          MuseScore 4 CLI (.mscz / .pdf / .png / .mid)
+  Web Tabs / Jianpu Img·PDF / Spotify·YT / Audio (YIN+Chroma)
+                              │
+                              ▼  any2score fetch / transcribe-audio
+                    Normalized SourceBundle
+                              │
+                              ▼  SKILL.md / MCP Tools / Pluggable Harness
+       ┌────────────────────────────────────────────────┐
+       │  AI Agent (Antigravity · Claude Code · Codex   │
+       │            Cursor · Pi Agent · Ollama / vLLM)  │
+       └──────────────────────┬─────────────────────────┘
+                              │ emits Compact Jianpu DSL (-75% tokens)
+                              │ or LeadSheet IR JSON
+                              ▼
+       ┌────────────────────────────────────────────────┐
+       │  Deterministic Verifier & Repair Loop          │◄── auto-retry /
+       │  Fraction bar math · chord/pitch/tie checks    │    --auto-fix-beats
+       └──────────────────────┬─────────────────────────┘
+                              │ (also accepts direct MusicXML/MIDI/Jianpu)
+              ┌───────────────┴───────────────┐
+              ▼                               ▼
+   Interactive HTML5 Gig Sheet      MusicXML 4.0 + Piano Arranger
+   (Zero CDN · Transpose · Clef     (lead-sheet | piano-vocal:
+    Guitar/Uke · Web Audio · V.S.)   ballad/arpeggio/block/jazz/bossa)
+              │                               │
+              ▼                               ▼
+     Songbook Hub (index.html)       MuseScore 4 CLI (.mscz/.pdf/.png/.mid)
 ```
 
 ---
 
 ## Agent Harnesses & MCP
 
-`any2score` works cleanly with whichever AI coding environment you already pay for — no duplicate API billing required:
-
 | Harness / Client | Integration | Setup |
 |---|---|---|
-| **Antigravity** | Auto-discovers `.agents/skills/any2score/SKILL.md` & `AGENTS.md` | Open repo (or run `any2score harness config antigravity`) |
+| **Antigravity** | Auto-discovers `.agents/skills/any2score/SKILL.md` & `AGENTS.md` | Open repo (or `uv run any2score harness config antigravity`) |
 | **Claude Code** | Auto-reads `CLAUDE.md` + Stdio MCP Server | `uv run any2score harness config claude-code --write` |
 | **Codex CLI** | Auto-reads `AGENTS.md` + `--harness codex` + MCP | `uv run any2score harness config codex` |
-| **Pi Agent (Default)** | Built-in default for `any2score generate` (auto-falls back to `direct` API) | `uv run any2score generate <inputs...> -o out/song.html --compact` |
-| **Any MCP Client (Cursor, etc.)** | Zero-dependency Stdio JSON-RPC 2.0 MCP Server | `uv run any2score mcp` |
+| **Pi Agent (Default)** | Built-in CLI default (auto-falls back to `direct` API) | `uv run any2score generate <inputs...> -o out/song.html --compact` |
+| **Cursor / Any MCP Client** | Zero-dependency Stdio JSON-RPC 2.0 MCP Server | `uv run any2score mcp` |
 | **Local / Self-Hosted LLM** | OpenAI-compatible endpoint (Ollama, vLLM, LM Studio) | `--harness direct --provider openai-compatible --base-url http://localhost:11434/v1` |
-
-### Audio-to-LeadSheet Pipeline (YIN Melody + Chroma Chords)
-
-```bash
-# Extract melody + Chroma chord progression from local audio (.wav / .mp3 / .m4a)
-uv run any2score transcribe-audio song.wav -o work/song.json --bpm 120 --key C
-uv run any2score build work/song.json -o out/song.html --layout piano-vocal --piano-style jazz --pdf
-
-# Multi-source fusion: combine local audio + web chord chart
-uv run any2score fetch song.mp3 "https://tabs.ultimate-guitar.com/..." -w work/fusion
-```
 
 ---
 
-## Benchmark Summary (v2: 9 Models × 20 Songs, 100% Blind Text)
+## 10-Model × 20-Song Agent Benchmark (v2, 208 Runs)
 
-We evaluated 10 models across 20 songs in 5 genres under strict pure-text blind parity (208 total runs). Full results & melody audit are in [BENCHMARK.md](BENCHMARK.md).
+We benchmarked **10 models** across **20 multi-genre songs** (Cantopop, Mandopop, J-Pop, Indie Rock, Jazz Standards) under 100% blind pure-text parity with strict rational-beat and MuseScore compilation checks. Full analysis & jazz melody audit: [BENCHMARK.md](BENCHMARK.md).
 
 | Model / Harness | Pass@1 | Pass@3 *(+AutoFix)* | Composite | Avg Latency | Key Finding |
 |---|---:|---:|---:|---:|---|
@@ -124,7 +145,20 @@ We evaluated 10 models across 20 songs in 5 genres under strict pure-text blind 
 | **Pi · `kimi-k3.1-pro` (`--compact`)** | 20% | 75% → **95%** | **87.2** | 95.3s | #1 Pi quality (80.8% lyrics, 20/20 melody); AutoFix +20% |
 | **Pi · `deepseek-v4.1-flash` (`--compact`)** | **50%** | 95% | **87.0** | **66.1s** | Fastest Pi & highest Pi Pass@1; 83.9% exact chords |
 | **Pi · `minimax-m4` (`--compact`)** | 45% | 95% → **100%** | **81.2** | 82.5s | 100% pass w/ AutoFix; lowest input tokens |
-| **Pi · `grok-4.7` (`--compact`)** | 25% | 85% → **90%** | **74.7** | 138.9s | 500K output; 83.9 avg on passing 17 (2 tool-hallucination 0s) |
+| **Pi · `grok-4.7` (`--compact`)** | 25% | 85% → **90%** | **74.7** | 138.9s | 83.9 avg on passing 17 (2 tool-hallucination 0s) |
+
+---
+
+## Compiled Output Highlights (For Working Musicians)
+
+Every score your agent compiles is a **single offline HTML5 file** (zero CDN) plus optional **MuseScore 4** artifacts:
+
+- **Fixed Base Key + Live Transpose (`-6..+7`) + Octave (`-2..+2`)**: Instant diatonic respelling across staff, chord symbols, Guitar/Ukulele diagrams, Web Audio playback, PDF, and MusicXML export.
+- **Transposing Horn Presets & Clef Toggle**: One-click **`Concert C` / `B♭ (+2)` / `E♭ (-3)` / `F (+7)`** presets plus live **Treble (`𝄞`) / Bass (`𝄢`)** clef switch.
+- **Guitar (6-string) & Ukulele (4-string) Chord Diagrams**: Auto-transposing open & barre fingerings inside collapsible Overview/Diagrams panels.
+- **Gig Page-Turning & Stage Mode**: Scroll / 1-Page / 2-Page Open-Book Spread, **Smart Musical Pagination & `V.S.` Turn Cues**, per-system time signatures, Stage Mode (`F`) + Screen Wake Lock, BPM Auto-Scroll, touch swipe, and Bluetooth foot-pedal (`←/→`, `PgUp/PgDn`).
+- **Sample-Accurate Web Audio Player**: Sticky Play/Pause/Stop bar, **A–B Loop**, **Jazz Swing**, Metronome, and multilingual UI (**`EN / 繁中 / 简中`**).
+- **MuseScore 4 & 5 Piano Accompaniment Styles**: Exports `.musicxml` / `.mscz` / `.pdf` / `.png` / `.mid`, with `lead-sheet` or `piano-vocal` (`ballad`, `arpeggio`, `block`, `jazz`, `bossa`).
 
 ---
 
@@ -132,16 +166,16 @@ We evaluated 10 models across 20 songs in 5 genres under strict pure-text blind 
 
 | Command | Purpose |
 |---|---|
-| `any2score build <input> -o <out.html>` | Compile `.json`, `.musicxml`, `.mxl`, `.mid`, `.midi`, or `.jianpu.txt` → Interactive HTML5 + MuseScore |
-| `any2score fetch <inputs...> -w <dir>` | Ingest web chords, Jianpu webpages/images/PDFs, MusicXML/MIDI, Spotify/YouTube, or audio |
-| `any2score transcribe-audio <file> -o <json>` | Extract YIN melody + Chroma chords + BPM/key from local audio |
+| `any2score mcp` | Start the zero-dependency Stdio JSON-RPC 2.0 MCP server for AI agents |
+| `any2score harness list \| config <target>` | Check installed agent harnesses and generate Claude Code / Antigravity / Codex / Pi / MCP configs |
+| `any2score generate <inputs...> -o <out.html>` | Autonomous AI-assisted transcription + validation repair loop (`--compact`, `--auto-fix-beats`) |
+| `any2score fetch <inputs...> -w <dir>` | Ingest web chords, Jianpu webpages/images/PDFs, Spotify/YouTube, audio, or MusicXML/MIDI |
+| `any2score transcribe-audio <file> -o <json>` | Pure-NumPy YIN melody + Chroma chord + BPM/key extraction from local audio |
 | `any2score parse-jianpu <file> -o <json>` | Deterministically parse Compact Jianpu DSL (`--auto-fix-beats` optional) |
 | `any2score validate <score.json>` | Strictly validate rational bar beat totals, chord syntax, pitches, and ties |
-| `any2score generate <inputs...> -o <out.html>` | End-to-end pipeline via selected Agent Harness (`--compact`, `--auto-fix-beats`, `--piano-style jazz\|bossa`) |
-| `any2score library [-d out]` | Scan generated `.html` scores and build a searchable Songbook Hub (`index.html`) |
-| `any2score harness list \| config <target>` | Check available harnesses and print Claude Code / Antigravity / Codex / Pi / MCP configs |
-| `any2score mcp` | Start the built-in Stdio JSON-RPC 2.0 MCP server |
-| `any2score doctor` | Check Python, MuseScore 4, audio tools, harnesses, and LLM settings |
+| `any2score build <input> -o <out.html>` | Compile `.json`, `.jianpu.txt`, `.musicxml`, `.mxl`, or `.mid` → Interactive HTML5 + MuseScore |
+| `any2score library [-d out]` | Scan generated `.html` scores into a searchable Songbook Hub (`index.html`) |
+| `any2score doctor` | Verify Python, MuseScore 4, audio tools, harnesses, and LLM settings |
 
 ---
 
